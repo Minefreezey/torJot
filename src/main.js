@@ -1,0 +1,451 @@
+import { createIcons, ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Ticket, TrendingUp, Utensils, Wallet, X, Zap } from 'lucide'
+import { checked, cloudLedger, demoMode, supabase } from './backend.js'
+import { categoryOf, csvFor, demoLedger, displayDate, localDate, monthEnd, monthShift, parseAmount } from './ledger.js'
+import { action, authScreen, categoryOptions, editor, esc, filteredTransactions, history, icon, orderedCards, overview, paidMap, planner, shell, sortedTransactions } from './views.js'
+import './style.css'
+
+const icons = { ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Ticket, TrendingUp, Utensils, Wallet, X, Zap }
+const app = document.querySelector('#app')
+const today = localDate()
+const defaultMonth = demoMode ? monthShift(today.slice(0, 7), -1) : today.slice(0, 7)
+const ledger = demoMode ? demoLedger(defaultMonth) : cloudLedger
+const emptyFilters = () => ({ from: '', to: '', kind: '', category: '' })
+const state = {
+  page: 'overview', today, month: defaultMonth, planMonth: defaultMonth, period: 'month', chartMode: 'weeks', categoryKind: 'expense',
+  filters: emptyFilters(), transactions: [], planned: [], closedFolders: new Set(), paymentDates: new Map(), demo: demoMode,
+  email: '', loadError: '', auth: 'loading', authMessage: '', ready: false,
+}
+const status = document.createElement('div')
+status.className = 'toast'
+status.setAttribute('role', 'status')
+status.hidden = true
+document.body.append(status)
+
+const route = new URL(location.href)
+const authParams = new URLSearchParams(route.hash.slice(1))
+const authType = authParams.get('type')
+let authToken = route.pathname === '/auth/confirm' && ['invite', 'recovery'].includes(authType) ? authParams.get('token_hash') : null
+if (route.pathname === '/auth/confirm') window.history.replaceState(null, '', '/')
+let toastTimer
+let busy = false
+let accountId = null
+let refreshSequence = 0
+let openDialog
+let previousFocus
+
+const drawIcons = () => createIcons({ icons })
+function notify(message, error = false) {
+  clearTimeout(toastTimer)
+  status.textContent = message
+  status.classList.toggle('error-toast', error)
+  status.hidden = false
+  toastTimer = setTimeout(() => { status.hidden = true }, 4800)
+}
+
+function render() {
+  const pages = { overview, history, planner }
+  app.innerHTML = state.ready ? shell(state, pages[state.page](state)) : authScreen(state.auth, state.authMessage)
+  drawIcons()
+}
+
+async function refresh() {
+  const owner = accountId
+  const sequence = ++refreshSequence
+  try {
+    const data = await ledger.load()
+    if (owner === accountId && sequence === refreshSequence) Object.assign(state, data, { loadError: '' })
+  } catch {
+    if (owner === accountId && sequence === refreshSequence) state.loadError = 'Couldn’t load the ledger. Check your connection and try again.'
+  }
+}
+
+async function enter(session) {
+  accountId = session?.user.id ?? 'demo'
+  state.email = session?.user.email ?? ''
+  const owner = accountId
+  await refresh()
+  if (owner !== accountId) return
+  state.ready = true
+  render()
+}
+
+function leave() {
+  accountId = null
+  closeModal()
+  Object.assign(state, { ready: false, auth: 'signin', authMessage: '', email: '', transactions: [], planned: [], loadError: '',
+    page: 'overview', filters: emptyFilters(), paymentDates: new Map(), closedFolders: new Set() })
+  render()
+}
+
+function showModal(title, content) {
+  if (!openDialog) previousFocus = document.activeElement
+  if (!openDialog) {
+    openDialog = document.createElement('dialog')
+    openDialog.className = 'dialog'
+    openDialog.setAttribute('aria-labelledby', 'dialog-title')
+    openDialog.addEventListener('cancel', (event) => { event.preventDefault(); closeModal() })
+    document.body.append(openDialog)
+  }
+  openDialog.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">${esc(title)}</h2><button type="button" class="icon-button" data-action="close-modal" aria-label="Close">${icon('X', 20)}</button></div><div class="dialog-body">${content}</div>`
+  if (!openDialog.open) openDialog.showModal()
+  drawIcons()
+  openDialog.querySelector('input, select, textarea, .dialog-body button')?.focus()
+}
+
+function closeModal() {
+  if (!openDialog) return
+  openDialog.close()
+  openDialog.remove()
+  openDialog = null
+  previousFocus?.focus()
+  previousFocus = null
+}
+
+function fieldError(form, message, field) {
+  const notice = form.querySelector('.form-error')
+  notice.hidden = !message
+  notice.textContent = message
+  notice.id = 'form-error'
+  for (const control of form.querySelectorAll('[aria-invalid]')) {
+    control.removeAttribute('aria-invalid')
+    control.removeAttribute('aria-describedby')
+  }
+  if (message && field) {
+    field.setAttribute('aria-invalid', 'true')
+    field.setAttribute('aria-describedby', notice.id)
+    field.focus()
+  }
+}
+
+async function mutate(operation, message, { form, close = false, checkbox } = {}) {
+  if (busy) return
+  busy = true
+  const owner = accountId
+  const submit = form?.querySelector('button[type="submit"]')
+  const checkboxFocused = checkbox && document.activeElement === checkbox
+  if (submit) submit.disabled = true
+  if (checkbox) checkbox.disabled = true
+  try {
+    await operation()
+    if (owner !== accountId) return
+    if (close) closeModal()
+    await refresh()
+    if (owner !== accountId) return
+    render()
+    if (checkboxFocused && state.page === 'planner') app.querySelector(`[data-card="${checkbox.dataset.id}"] button`)?.focus({ preventScroll: true })
+    notify(state.loadError ? `${message} Refresh the ledger to see the change.` : message)
+  } catch {
+    if (owner !== accountId) return
+    const message = 'Couldn’t save the change. Check your connection and try again.'
+    if (form) fieldError(form, message)
+    else notify(message, true)
+  } finally {
+    busy = false
+    if (submit) submit.disabled = false
+    if (checkbox?.isConnected) checkbox.disabled = false
+  }
+}
+
+const findCard = (id) => state.planned.find((card) => card.id === id)
+const findTransaction = (id) => state.transactions.find((row) => row.id === id)
+
+async function markPaid(checkbox) {
+  checkbox.checked = false
+  const id = checkbox.dataset.id
+  const card = findCard(id)
+  if (card && !paidMap(state).has(id)) {
+    await mutate(() => ledger.pay(card, state.paymentDates.get(id) ?? localDate()), 'Expense recorded.', { checkbox })
+  }
+}
+
+const formOptions = (category, before) => {
+  const paid = paidMap(state)
+  return orderedCards(state, category).filter((item) => item.id !== before && !paid.has(item.id))
+    .map((item) => `<option value="${item.id}">Before ${esc(item.title)}</option>`).join('') + '<option value="" selected>End of folder</option>'
+}
+
+function saveCsv(filtered) {
+  const rows = filtered ? filteredTransactions(state) : sortedTransactions(state.transactions)
+  if (!rows.length) {
+    closeModal()
+    notify('No transactions to export.', true)
+    return
+  }
+  const url = URL.createObjectURL(new Blob([csvFor(rows)], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `torjot-${filtered ? 'filtered-' : ''}${localDate()}.csv`
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 30000)
+  closeModal()
+  notify('CSV export downloaded.')
+}
+
+const handlers = {
+  navigate({ page }) {
+    state.page = page
+    render()
+    window.scrollTo(0, 0)
+    app.querySelector('h1')?.focus({ preventScroll: true })
+  },
+  'shift-month'({ target, step }) {
+    const shifted = monthShift(state[target], Number(step))
+    if (/^[1-9]\d{3}-\d{2}$/.test(shifted)) state[target] = shifted
+    render()
+    app.querySelector(`[data-target="${target}"][data-step="${step}"]:not(:disabled)`)?.focus()
+  },
+  'toggle-folder'({ id }) {
+    if (!state.closedFolders.delete(id)) state.closedFolders.add(id)
+    render()
+    app.querySelector(`[data-action="toggle-folder"][data-id="${id}"]`)?.focus()
+  },
+  'new-transaction'() { showModal('Add transaction', editor('transaction', null, state)) },
+  'edit-transaction'({ id }) {
+    const row = findTransaction(id)
+    if (row) showModal('Edit transaction', editor('transaction', row, state))
+  },
+  'new-plan'({ id }) {
+    showModal('Add planned expense', editor('plan', null, { ...state, monthEnd: monthEnd(state.planMonth) }, id))
+  },
+  'edit-plan'({ id }) {
+    const card = findCard(id)
+    if (card) showModal('Edit planned expense', editor('plan', card, { ...state, monthEnd: monthEnd(state.planMonth) }))
+  },
+  'card-menu'({ id }) {
+    const card = findCard(id)
+    if (!card) return
+    const attrs = `data-id="${id}"`
+    showModal(card.title, `<div class="menu-stack">${action('Change payment date', 'payment-date', { symbol: 'CalendarDays', attrs })}${action('Move card', 'move-card', { symbol: 'GripVertical', attrs })}${action('Edit planned expense', 'edit-plan', { symbol: 'Pencil', attrs })}</div>`)
+  },
+  'payment-date'({ id }) {
+    const card = findCard(id)
+    if (!card) return
+    showModal('Payment date', `<form data-form="payment-date" data-id="${id}" class="form-stack"><label>Payment date<input name="date" type="date" value="${state.paymentDates.get(id) ?? localDate()}" max="${localDate()}" required></label><p>Tick the card when you’re ready to record this payment.</p><div class="dialog-actions"><button type="submit" class="button primary">Use this date</button></div></form>`)
+  },
+  'move-card'({ id }) {
+    const card = findCard(id)
+    if (!card) return
+    showModal('Move planned expense', `<form data-form="move" data-id="${id}" class="form-stack"><label>Category<select name="category" aria-label="Category" data-control="move-category">${categoryOptions('expense', card.category_id)}</select></label><label>Position<select name="before" aria-label="Position">${formOptions(card.category_id, id)}</select></label><p class="form-error" role="alert" hidden></p><div class="dialog-actions"><button type="submit" class="button primary">Move card</button></div></form>`)
+  },
+  'confirm-delete'({ id, table }) {
+    showModal(table === 'transactions' ? 'Delete transaction?' : 'Delete planned expense?', `<form data-form="delete" data-id="${id}" data-table="${table}" class="form-stack"><p>${table === 'transactions' && findTransaction(id)?.planned_expense_id ? 'Deleting this expense will also return its card to Pending.' : 'This entry will be removed from your ledger.'}</p><p class="form-error" role="alert" hidden></p><div class="dialog-actions">${action('Cancel', 'close-modal')}<button type="submit" class="button danger">Delete</button></div></form>`)
+  },
+  'close-modal': closeModal,
+  'clear-filters'() { state.filters = emptyFilters(); render() },
+  'export-menu'() {
+    showModal('Export transactions', `<div class="menu-stack">${action('Download all transactions', 'export-all', { symbol: 'Download', style: 'primary' })}${action('Download filtered transactions', 'export-filtered', { symbol: 'Download' })}</div>`)
+  },
+  'export-all'() { saveCsv(false) },
+  'export-filtered'() { saveCsv(true) },
+  async reload() { await refresh(); render() },
+  'auth-reset'() { state.auth = 'reset'; state.authMessage = ''; render() },
+  'auth-signin'() { state.auth = 'signin'; state.authMessage = ''; render() },
+  async 'verify-link'(_, button) {
+    if (!authToken || button.disabled) return
+    button.disabled = true
+    try {
+      await checked(supabase.auth.verifyOtp({ token_hash: authToken, type: authType }))
+      authToken = null
+      Object.assign(state, { auth: 'password', authMessage: '' })
+    } catch {
+      state.authMessage = 'Couldn’t verify this link. Try again or request a new email.'
+    }
+    render()
+  },
+  async 'sign-out'() {
+    try { await checked(supabase.auth.signOut({ scope: 'local' })); leave() }
+    catch { notify('Couldn’t sign out. Please try again.', true) }
+  },
+}
+
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-action]')
+  if (button) handlers[button.dataset.action]?.(button.dataset, button)
+})
+
+document.addEventListener('change', async (event) => {
+  const element = event.target
+  const { control, filter } = element.dataset
+  if (filter) {
+    state.filters[filter] = element.value
+    if (filter === 'kind' && state.filters.category && categoryOf(state.filters.category)?.kind !== element.value && element.value) state.filters.category = ''
+    render()
+    app.querySelector(`[data-filter="${filter}"]`)?.focus()
+  } else if (control === 'pay') {
+    await markPaid(element)
+  } else if (control === 'editor-kind') {
+    element.form.elements.category.innerHTML = `<option value="">Select a category</option>${categoryOptions(element.value)}`
+  } else if (control === 'move-category') {
+    element.form.elements.before.innerHTML = formOptions(element.value, element.form.dataset.id)
+  } else if (control) {
+    if (!element.value || (control === 'month' && element.value > localDate().slice(0, 7))) return
+    state[control] = element.value
+    render()
+    app.querySelector(`[data-control="${control}"]`)?.focus()
+  }
+})
+
+async function submitAuth(form, values) {
+  const submit = form.querySelector('button[type="submit"]')
+  if (submit.disabled) return
+  submit.disabled = true
+  fieldError(form, '')
+  try {
+    if (state.auth === 'reset') {
+      await checked(supabase.auth.resetPasswordForEmail(values.email, { redirectTo: `${location.origin}/auth/confirm` }))
+      state.authMessage = 'If this address has an account, check your email for a reset link.'
+      state.auth = 'signin'
+      render()
+    } else if (state.auth === 'password') {
+      await checked(supabase.auth.updateUser({ password: values.password }))
+      await enter((await checked(supabase.auth.getSession())).session)
+    } else {
+      const { session } = await checked(supabase.auth.signInWithPassword(values))
+      await enter(session)
+    }
+  } catch (error) {
+    fieldError(form, error.message || 'Something went wrong. Please try again.')
+  } finally { submit.disabled = false }
+}
+
+document.addEventListener('submit', async (event) => {
+  const form = event.target
+  const type = form.dataset.form
+  if (!type) return
+  event.preventDefault()
+  const values = Object.fromEntries(new FormData(form))
+  const { id, table, editing } = form.dataset
+  if (type === 'auth') { await submitAuth(form, values); return }
+  if (type === 'payment-date') {
+    state.paymentDates.set(id, values.date)
+    closeModal()
+    render()
+    notify(`Payment date set to ${displayDate(values.date)}.`)
+    return
+  }
+  if (type === 'move') {
+    await mutate(() => ledger.move(findCard(id), values.category, values.before || null), 'Card moved.', { form, close: true })
+    return
+  }
+  if (type === 'delete') {
+    await mutate(() => ledger.remove(table, id), 'Entry deleted.', { form, close: true })
+    return
+  }
+  fieldError(form, '')
+  let amount
+  try { amount = parseAmount(values.amount) }
+  catch (error) { fieldError(form, error.message, form.elements.amount); return }
+  if (type === 'plan' && !values.title.trim()) { fieldError(form, 'Enter a title.', form.elements.title); return }
+  const base = { id, amount_minor: amount, category_id: values.category, note: values.note }
+  const row = type === 'plan'
+    ? { ...base, title: values.title.trim(), expected_on: values.date || null, ...(editing === 'true' ? {} : { plan_month: `${state.planMonth}-01` }) }
+    : { ...base, kind: values.kind, occurred_on: values.date }
+  await mutate(() => ledger.save(type === 'plan' ? 'planned_expenses' : 'transactions', row, editing === 'true'),
+    type === 'plan' ? 'Planned expense saved.' : 'Transaction saved.', { form, close: true })
+})
+
+let drag
+let touchPayment
+function locateDrop(x, y) {
+  const area = document.elementFromPoint(x, y)
+  const folder = area?.closest('[data-folder]')
+  const before = area?.closest('[data-before]')
+  if (!folder) return null
+  return { target: before ?? folder, category: folder.dataset.folder, before: before?.dataset.before ?? null }
+}
+
+function paintDrop() {
+  const drop = locateDrop(drag.x, drag.y)
+  drag.highlight?.classList.remove('drop-target')
+  drag.highlight = drop?.before === drag.card.id ? null : drop?.target
+  drag.highlight?.classList.add('drop-target')
+  drag.ghost.style.transform = `translate(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px)`
+}
+
+function scrollDuringDrag() {
+  if (!drag?.active) return
+  const { y } = drag
+  if (y < 95) window.scrollBy(0, -9)
+  else if (y > window.innerHeight - 105) window.scrollBy(0, 9)
+  paintDrop()
+  drag.frame = requestAnimationFrame(scrollDuringDrag)
+}
+
+app.addEventListener('pointerdown', (event) => {
+  const checkbox = event.target.closest('[data-control="pay"]:not(:disabled)')
+  if (checkbox && event.isPrimary && event.pointerType === 'touch') {
+    touchPayment = { checkbox, id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp }
+    return
+  }
+  const handle = event.target.closest('[data-drag]')
+  if (!handle || !event.isPrimary || event.button !== 0 || busy) return
+  const card = findCard(handle.dataset.drag)
+  if (!card) return
+  handle.setPointerCapture(event.pointerId)
+  drag = { card, handle, id: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY }
+})
+
+app.addEventListener('pointermove', (event) => {
+  if (touchPayment?.id === event.pointerId && Math.hypot(event.clientX - touchPayment.x, event.clientY - touchPayment.y) > 8) touchPayment = null
+  if (drag?.id !== event.pointerId) return
+  drag.x = event.clientX
+  drag.y = event.clientY
+  if (!drag.active && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) > 7) {
+    drag.active = true
+    const card = drag.handle.closest('[data-card]')
+    const bounds = card.getBoundingClientRect()
+    drag.offsetX = drag.startX - bounds.left
+    drag.offsetY = drag.startY - bounds.top
+    drag.ghost = card.cloneNode(true)
+    drag.ghost.classList.add('drag-ghost')
+    drag.ghost.style.width = `${bounds.width}px`
+    drag.ghost.setAttribute('aria-hidden', 'true')
+    drag.ghost.inert = true
+    document.body.append(drag.ghost)
+    card.classList.add('dragging')
+    scrollDuringDrag()
+  }
+})
+
+function finishPointer(event) {
+  if (touchPayment?.id === event.pointerId) {
+    const { checkbox, time } = touchPayment
+    touchPayment = null
+    const hit = document.elementFromPoint(event.clientX, event.clientY)
+    if (event.type === 'pointerup' && checkbox === hit && event.timeStamp - time < 650) {
+      // Touch browsers can suppress the synthesized click after a drag or scroll.
+      void markPaid(checkbox)
+    }
+  }
+  if (drag?.id !== event.pointerId) return
+  const current = drag
+  drag = null
+  cancelAnimationFrame(current.frame)
+  current.ghost?.remove()
+  current.handle.closest('[data-card]')?.classList.remove('dragging')
+  current.highlight?.classList.remove('drop-target')
+  if (event.type !== 'pointerup' || !current.active) return
+  const drop = locateDrop(event.clientX, event.clientY)
+  if (drop && drop.before !== current.card.id) {
+    // Let the touch gesture finish before a successful move replaces its DOM target.
+    setTimeout(() => void mutate(() => ledger.move(current.card, drop.category, drop.before), 'Card moved.'), 0)
+  }
+}
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) app.addEventListener(name, finishPointer)
+
+async function initialize() {
+  if (demoMode) { await enter(); return }
+  if (!supabase) { state.auth = 'configuration'; render(); return }
+  supabase.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') leave() })
+  if (authToken) { state.auth = authType; render(); return }
+  try {
+    const { session } = await checked(supabase.auth.getSession())
+    if (session) { await enter(session); return }
+  } catch { state.authMessage = 'Couldn’t restore your session. Please sign in.' }
+  state.auth = 'signin'
+  render()
+}
+
+void initialize()

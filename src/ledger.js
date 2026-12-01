@@ -1,0 +1,154 @@
+export const categories = [
+  ['food', 'Food & Dining', 'Utensils', '#ed9669'],
+  ['transport', 'Transport', 'BusFront', '#5b9de7'],
+  ['utilities', 'Bills & Utilities', 'Zap', '#8b79e8'],
+  ['shopping', 'Shopping', 'ShoppingBag', '#df78a8'],
+  ['housing', 'Housing', 'House', '#6854df'],
+  ['health', 'Health', 'HeartPulse', '#e17f90'],
+  ['entertainment', 'Entertainment', 'Ticket', '#269b86'],
+  ['other-expense', 'Other', 'Ellipsis', '#77839e'],
+  ['salary', 'Salary', 'BriefcaseBusiness', '#269b86'],
+  ['freelance', 'Freelance', 'Laptop', '#5b9de7'],
+  ['investment', 'Investments', 'TrendingUp', '#8b79e8'],
+  ['other-income', 'Other', 'Ellipsis', '#77839e'],
+].map(([id, label, icon, color], index) => ({ id, label, icon, color, kind: index < 8 ? 'expense' : 'income' }))
+
+export const categoryOf = (id) => categories.find((category) => category.id === id)
+export const pad = (number) => String(number).padStart(2, '0')
+export const localDate = (date = new Date()) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+export const monthShift = (month, direction) => {
+  const [year, number] = month.split('-').map(Number)
+  return localDate(new Date(year, number - 1 + direction, 1)).slice(0, 7)
+}
+export const monthEnd = (month) => {
+  const [year, number] = month.split('-').map(Number)
+  return localDate(new Date(year, number, 0))
+}
+const asDate = (date) => new Date(`${date}T12:00:00`)
+export const displayDate = (date) => asDate(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+export const displayMonth = (month) => asDate(`${month}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+export const monthName = (number) => new Date(2020, number - 1, 1).toLocaleDateString('en-GB', { month: 'short' })
+export const sum = (rows) => rows.reduce((total, row) => total + BigInt(row.amount_minor), 0n)
+
+export function amountText(amount, grouping = true) {
+  const value = BigInt(amount)
+  const absolute = value < 0n ? -value : value
+  const units = absolute / 100n
+  return `${value < 0n ? '−' : ''}${grouping ? units.toLocaleString('en-GB') : units}.${pad(absolute % 100n)}`
+}
+
+export const money = (amount) => `${BigInt(amount) < 0n ? '−' : ''}฿${amountText(BigInt(amount) < 0n ? -BigInt(amount) : amount)}`
+
+export function parseAmount(value) {
+  const text = value.trim()
+  if (!/^\d{1,9}(?:[.,]\d{1,2})?$/.test(text)) throw new Error('Enter a THB amount with up to two decimal places.')
+  const [whole, fraction = ''] = text.split(/[.,]/)
+  const amount = Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
+  if (amount <= 0) throw new Error('Enter an amount greater than zero.')
+  return amount
+}
+
+export function cashFlow(rows) {
+  const income = sum(rows.filter((row) => row.kind === 'income'))
+  const expense = sum(rows.filter((row) => row.kind === 'expense'))
+  return { income, expense, net: income - expense }
+}
+
+export function breakdown(rows, kind) {
+  return categories.filter((category) => category.kind === kind)
+    .map((category) => ({ ...category, total: sum(rows.filter((row) => row.category_id === category.id)) }))
+    .filter(({ total }) => total > 0n)
+    .sort((a, b) => Number(b.total - a.total))
+}
+
+export function csvFor(rows) {
+  const cell = (value) => `"${String(value).replaceAll('"', '""')}"`
+  const sheetText = (value) => /^[\t\r\n]|^[\u0000-\u0020]*[=+\-@＝＋－＠]/u.test(value) ? `'${value}` : value
+  return '\uFEFFdate,type,amount,currency,category,note\r\n' + rows.map((row) => [
+    row.occurred_on, row.kind, amountText(row.amount_minor, false), 'THB', categoryOf(row.category_id)?.label ?? row.category_id,
+    sheetText(row.note),
+  ].map(cell).join(',')).join('\r\n') + '\r\n'
+}
+
+function sample(month) {
+  const transactions = []
+  const months = [monthShift(month, -2), monthShift(month, -1), month]
+  const entries = [
+    [1, 'salary', 48000, 'Monthly salary'], [2, 'housing', 9800, 'Apartment rent'],
+    [3, 'food', 420, 'Market groceries'], [5, 'transport', 650, 'BTS top-up'],
+    [7, 'utilities', 790, 'Internet bill'], [8, 'food', 1250, 'Dinner with friends'],
+    [9, 'shopping', 1450, 'Home supplies'], [11, 'food', 680, 'Groceries'],
+    [13, 'freelance', 4500, 'Freelance project'], [14, 'transport', 320, 'Taxi'],
+    [15, 'food', 530, 'Lunch and coffee'], [16, 'health', 450, 'Pharmacy'],
+    [18, 'shopping', 1890, 'Weekend shopping'], [20, 'transport', 1150, 'Fuel and parking'],
+    [21, 'food', 980, 'Weekly groceries'], [22, 'freelance', 2800, 'Design consultation'],
+    [24, 'entertainment', 740, 'Cinema tickets'], [25, 'food', 540, 'Coffee and lunch'],
+    [27, 'transport', 280, 'BTS top-up'], [28, 'utilities', 930, 'Electricity bill'],
+  ]
+  for (const [index, period] of months.entries()) {
+    for (const [day, category, amount, note] of entries) {
+      const kind = categoryOf(category).kind
+      if (index < 2 && kind === 'income' && day !== 1 && index === 0) continue
+      const adjustment = index < 2 && kind === 'expense' ? (index === 0 ? 1.15 : 0.92) : 1
+      transactions.push({ id: crypto.randomUUID(), occurred_on: `${period}-${pad(day)}`, kind, category_id: category,
+        amount_minor: Math.round(amount * adjustment * 100), note, planned_expense_id: null })
+    }
+  }
+  const planned = [
+    ['housing', 'Apartment rent', 9800, 2], ['utilities', 'Electricity', 930, 28],
+    ['utilities', 'Internet subscription', 790, 7], ['food', 'Weekly groceries', 2800, 21],
+    ['transport', 'BTS top-up', 650, 15], ['shopping', 'Home essentials', 1200, 24],
+  ].map(([category_id, title, amount, day], position) => ({
+    id: crypto.randomUUID(), plan_month: `${month}-01`, category_id, title, amount_minor: amount * 100,
+    expected_on: `${month}-${pad(day)}`, note: '', position,
+  }))
+  transactions.find((row) => row.occurred_on === `${month}-02`).planned_expense_id = planned[0].id
+  return { transactions, planned }
+}
+
+export function demoLedger(month) {
+  const seed = sample(month)
+  const key = 'torjot-demo-v1'
+  let data = seed
+  try {
+    const saved = JSON.parse(localStorage.getItem(key))
+    if (saved?.month === month) data = saved.data
+  } catch { /* Demo remains usable when storage is unavailable. */ }
+  const persist = () => {
+    try { localStorage.setItem(key, JSON.stringify({ month, data })) } catch { /* In-memory preview. */ }
+  }
+  return {
+    load: async () => structuredClone(data),
+    async save(table, row, editing) {
+      const collection = table === 'transactions' ? data.transactions : data.planned
+      const existing = collection.find((item) => item.id === row.id)
+      if (existing && editing) {
+        Object.assign(existing, row)
+        if (existing.kind === 'income') existing.planned_expense_id = null
+      } else if (!existing) collection.push({ position: Date.now(), created_at: new Date().toISOString(), ...row })
+      persist()
+    },
+    async remove(table, id) {
+      const key = table === 'transactions' ? 'transactions' : 'planned'
+      data[key] = data[key].filter((row) => row.id !== id)
+      persist()
+    },
+    async pay(card, date) {
+      if (data.transactions.some((row) => row.planned_expense_id === card.id)) return
+      data.transactions.push({ id: crypto.randomUUID(), kind: 'expense', category_id: card.category_id,
+        occurred_on: date, amount_minor: card.amount_minor, note: [card.title, card.note].filter(Boolean).join('\n'),
+        planned_expense_id: card.id, created_at: new Date().toISOString() })
+      persist()
+    },
+    async move(card, category, before) {
+      const target = data.planned.find((item) => item.id === card.id)
+      const paidIds = new Set(data.transactions.map((row) => row.planned_expense_id))
+      const folder = data.planned.filter((item) => item.id !== card.id && item.plan_month === card.plan_month && item.category_id === category && !paidIds.has(item.id))
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+      folder.splice(before ? folder.findIndex((item) => item.id === before) : folder.length, 0, target)
+      target.category_id = category
+      folder.forEach((item, position) => { item.position = position })
+      persist()
+    },
+  }
+}
