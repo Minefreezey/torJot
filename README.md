@@ -36,7 +36,7 @@ If your local stack was already running, use `npx supabase migration up` to appl
 
 - Add a **930 THB Electricity** card, drag it to another folder and back, and reload to confirm the card and its position persist.
 - Tick **Mark as paid** and confirm that exactly one matching expense appears in history. Confirm it defaults to today, then change the date in history. To test a different date before recording, use the pending card's **Change payment date** option.
-- Add an income entry, check the category, monthly, and yearly charts, and download a CSV from **Transactions**. The CSV should include the recorded electricity expense with the edited date.
+- Add an income entry, check the category, monthly, and yearly charts, and select a month in **Transactions**. Check its income, expenses, and net cash flow. Open **Export CSV** and select a date range that includes the electricity expense. The CSV should include it with the edited date.
 - Confirm that transactions on the same date are grouped and that their daily totals follow the selected filters. In **Categories**, add an expense category, rename it, assign a card to it, then delete it with a same-type replacement. The card should remain in the planner under the replacement.
 - Sign out and request a password reset. Complete it from Mailpit and sign in again. Invite a second test account and check that its planner and history are empty.
 

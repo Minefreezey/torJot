@@ -68,7 +68,8 @@ export function shell(state, content) {
 }
 
 function picker(month, target, today, canAdvance = true) {
-  return `<div class="month-picker" aria-label="${target === 'planMonth' ? 'Plan' : 'Report'} month">
+  const label = { planMonth: 'Plan month', month: 'Report month', historyMonth: 'Transaction month' }[target]
+  return `<div class="month-picker" role="group" aria-label="${label}">
     <button class="icon-button" data-action="shift-month" data-target="${target}" data-step="-1" aria-label="Previous month">${icon('ChevronLeft', 17)}</button>
     <label class="month-label">${icon('CalendarDays', 17)}<span>${displayMonth(month)}</span><input type="month" aria-label="Select month" data-control="${target}" value="${month}" ${canAdvance ? '' : `max="${today.slice(0, 7)}"`}></label>
     <button class="icon-button" data-action="shift-month" data-target="${target}" data-step="1" aria-label="Next month" ${canAdvance || month < today.slice(0, 7) ? '' : 'disabled'}>${icon('ChevronRight', 17)}</button>
@@ -148,32 +149,51 @@ function transactionRows(rows, available, grouped = false) {
 export function overview(state) {
   const key = state.period === 'year' ? state.month.slice(0, 4) : state.month
   const rows = sortedTransactions(state.transactions.filter((row) => row.occurred_on.startsWith(key)))
-  const totals = cashFlow(rows)
   return `<div class="period-tools">${picker(state.month, 'month', state.today, false)}${periods('Summary period', 'period', [['month', 'Monthly'], ['year', 'Yearly']], state.period)}</div>
-    <section class="metrics" aria-label="Period totals">
-      ${metric('Net cash flow', totals.net, 'Wallet', 'net', 'Income minus expenses')}
-      ${metric('Total income', totals.income, 'ArrowDownLeft', 'incoming', `${rows.filter((row) => row.kind === 'income').length} income entries`)}
-      ${metric('Total expenses', totals.expense, 'ArrowUpRight', 'outgoing', `${rows.filter((row) => row.kind === 'expense').length} expense entries`)}
-    </section><div class="analytics">${flowChart(state)}${categoryChart(rows, state)}</div>
+    ${cashFlowMetrics(rows, 'Period totals')}<div class="analytics">${flowChart(state)}${categoryChart(rows, state)}</div>
     <section class="panel recent"><div class="panel-heading"><div><h2>Recent transactions</h2></div>${action('View all', 'navigate', { attrs: 'data-page="history"', style: 'quiet' })}</div><div class="transactions">${transactionRows(rows.slice(0, 5), state.categories)}</div></section>`
 }
 
-export function filteredTransactions(state) {
-  const { from, to, kind, category } = state.filters
-  return sortedTransactions(state.transactions.filter((row) => (!from || row.occurred_on >= from) && (!to || row.occurred_on <= to)
+function cashFlowMetrics(rows, label) {
+  const totals = cashFlow(rows)
+  return `<section class="metrics" aria-label="${label}">
+      ${metric('Net cash flow', totals.net, 'Wallet', 'net', 'Income minus expenses')}
+      ${metric('Total income', totals.income, 'ArrowDownLeft', 'incoming', `${rows.filter((row) => row.kind === 'income').length} income entries`)}
+      ${metric('Total expenses', totals.expense, 'ArrowUpRight', 'outgoing', `${rows.filter((row) => row.kind === 'expense').length} expense entries`)}
+    </section>`
+}
+
+export function filterTransactions(rows, { from, to, kind, category }) {
+  return sortedTransactions(rows.filter((row) => (!from || row.occurred_on >= from) && (!to || row.occurred_on <= to)
     && (!kind || row.kind === kind) && (!category || row.category_id === category)))
 }
 
+export function transactionExportForm(state) {
+  const hasFilters = state.filters.kind || state.filters.category
+  return `<form class="form-stack" data-form="export-transactions">
+    <p>Leave both dates blank to export all dates.</p>
+    <div class="date-filters"><label>From<input type="date" name="from"></label><label>To<input type="date" name="to"></label></div>
+    <div>${action('Use selected month', 'export-use-month', { symbol: 'CalendarDays', style: 'quiet' })}</div>
+    ${hasFilters ? '<label class="export-option"><input type="checkbox" name="applyFilters"> Apply current type and category filters</label>' : ''}
+    <p class="form-error" role="alert" hidden></p>
+    <div class="dialog-actions"><button class="button primary" type="submit">${icon('Download', 17)}Download CSV</button></div>
+  </form>`
+}
+
 export function history(state) {
-  const rows = filteredTransactions(state)
+  const rows = filterTransactions(state.transactions, {
+    ...state.filters, from: `${state.historyMonth}-01`, to: monthEnd(state.historyMonth),
+  })
   const categoryFilters = [['', 'All categories'], ...categoryOptions(state.categories, state.filters.kind)]
   const days = new Map()
   for (const row of rows) {
     if (!days.has(row.occurred_on)) days.set(row.occurred_on, [])
     days.get(row.occurred_on).push(row)
   }
-  return `<section class="panel history-panel"><div class="panel-heading"><div><h2>Transaction history</h2><p>${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}</p></div>${action('Export CSV', 'export-menu', { symbol: 'Download' })}</div>
-    <div class="filters"><div class="date-filters"><label>From<input type="date" data-filter="from" value="${esc(state.filters.from)}"></label><label>To<input type="date" data-filter="to" value="${esc(state.filters.to)}" min="${esc(state.filters.from)}"></label></div>
+  return `<div class="period-tools">${picker(state.historyMonth, 'historyMonth', state.today, false)}</div>
+    ${cashFlowMetrics(rows, 'Monthly transaction totals')}
+    <section class="panel history-panel"><div class="panel-heading"><div><h2>Transaction history</h2><p>${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}</p></div>${action('Export CSV', 'export-menu', { symbol: 'Download' })}</div>
+    <div class="filters">
     ${choices('Type', 'filter-kind', [['', 'All types'], ...typeChoices], state.filters.kind, { attribute: 'data-filter="kind"' })}
     <label class="category-filter">Category<span class="category-filter-control">
       <select data-filter="category">${categoryFilters.map(([id, label]) => `<option value="${esc(id)}" ${id === state.filters.category ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>

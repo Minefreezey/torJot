@@ -172,13 +172,14 @@ svg { display: block; flex: 0 0 auto; pointer-events: none; }
 .filters { display: grid; gap: .8rem; margin-top: 1.05rem; }
 .filters > .button { justify-self: start; }
 .date-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; width: min(100%, 25rem); }
+.export-option { display: flex; align-items: center; gap: .45rem; min-height: 2.3rem; }
 .category-filter { display: grid; gap: .28rem; width: min(100%, 25rem); }
 .category-filter-control { position: relative; min-width: 0; }
 .category-filter select { appearance: none; display: block; width: 100%; min-height: 2.75rem; padding: .53rem 2rem .53rem .61rem; border: 1px solid #deddea; border-radius: .48rem; color: var(--ink); background: #fff; }
 .category-filter-control svg { position: absolute; inset-inline-end: .65rem; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .filters label, .form-stack label { min-width: 0; font-size: .89rem; font-weight: 620; }
 input:not([type="checkbox"],[type="radio"],[type="hidden"]), textarea { display: block; min-width: 0; width: 100%; color: var(--ink); background: #fff; border: 1px solid #deddea; border-radius: .48rem; min-height: 2.6rem; padding: .53rem .61rem; }
-.filters input[type="date"], .form-stack :is(input:not([type="radio"],[type="hidden"]),textarea) { margin-top: .28rem; }
+.form-stack :is(input:not([type="radio"],[type="hidden"],[type="checkbox"]),textarea) { margin-top: .28rem; }
 .daily-history { display: grid; gap: .9rem; margin: .6rem 0; }
 .transaction-day { border: 1px solid var(--border); border-radius: .65rem; overflow: hidden; }
 .day-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem 1rem; padding: .68rem .78rem; background: #f1effa; }

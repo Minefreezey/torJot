@@ -1,7 +1,7 @@
 import { createIcons, ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, TrendingUp, Utensils, Wallet, X, Zap } from 'lucide'
 import { checked, cloudLedger, demoMode, supabase } from './backend.js'
 import { categoryOf, csvFor, dayShift, demoLedger, displayDate, localDate, monthEnd, monthShift, parseAmount, presentCategories } from './ledger.js'
-import { action, authScreen, categoryEditor, categoryOptions, choices, editor, editorCategories, esc, filteredTransactions, history, icon, manageCategories, orderedCards, overview, paidMap, planner, shell, sortedTransactions, transactionCalendar, transactionDateLabel } from './views.js'
+import { action, authScreen, categoryEditor, categoryOptions, choices, editor, editorCategories, esc, filterTransactions, history, icon, manageCategories, orderedCards, overview, paidMap, planner, shell, transactionCalendar, transactionDateLabel, transactionExportForm } from './views.js'
 import './style.css'
 
 const icons = { ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, TrendingUp, Utensils, Wallet, X, Zap }
@@ -9,9 +9,9 @@ const app = document.querySelector('#app')
 const today = localDate()
 const defaultMonth = demoMode ? monthShift(today.slice(0, 7), -1) : today.slice(0, 7)
 const ledger = demoMode ? demoLedger(defaultMonth) : cloudLedger
-const emptyFilters = () => ({ from: '', to: '', kind: '', category: '' })
+const emptyFilters = () => ({ kind: '', category: '' })
 const state = {
-  page: 'overview', today, month: defaultMonth, planMonth: defaultMonth, period: 'month', chartMode: 'weeks', categoryKind: 'expense',
+  page: 'overview', today, month: defaultMonth, planMonth: defaultMonth, historyMonth: defaultMonth, period: 'month', chartMode: 'weeks', categoryKind: 'expense',
   filters: emptyFilters(), transactions: [], planned: [], categories: [], closedFolders: new Set(), paymentDates: new Map(), demo: demoMode,
   email: '', loadError: '', auth: 'loading', authMessage: '', ready: false,
 }
@@ -76,7 +76,7 @@ function leave() {
   accountId = null
   closeModal()
   Object.assign(state, { ready: false, auth: 'signin', authMessage: '', email: '', transactions: [], planned: [], categories: [], loadError: '',
-    page: 'overview', filters: emptyFilters(), paymentDates: new Map(), closedFolders: new Set() })
+    page: 'overview', historyMonth: localDate().slice(0, 7), filters: emptyFilters(), paymentDates: new Map(), closedFolders: new Set() })
   render()
 }
 
@@ -210,13 +210,7 @@ const formOptions = (category, before) => {
   return [['', 'End of folder'], ...items.map((item) => [item.id, `Before ${item.title}`])]
 }
 
-function saveCsv(filtered) {
-  const rows = filtered ? filteredTransactions(state) : sortedTransactions(state.transactions)
-  if (!rows.length) {
-    closeModal()
-    notify('No transactions to export.', true)
-    return
-  }
+function saveCsv(rows, filtered) {
   const url = URL.createObjectURL(new Blob([csvFor(rows, state.categories)], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
@@ -326,10 +320,14 @@ const handlers = {
   'close-modal': closeModal,
   'clear-filters'() { state.filters = emptyFilters(); render() },
   'export-menu'() {
-    showModal('Export transactions', `<div class="menu-stack">${action('Download all transactions', 'export-all', { symbol: 'Download', style: 'primary' })}${action('Download filtered transactions', 'export-filtered', { symbol: 'Download' })}</div>`)
+    showModal('Export CSV', transactionExportForm(state))
   },
-  'export-all'() { saveCsv(false) },
-  'export-filtered'() { saveCsv(true) },
+  'export-use-month'(_, button) {
+    const form = button.form
+    form.elements.from.value = `${state.historyMonth}-01`
+    form.elements.to.value = monthEnd(state.historyMonth)
+    fieldError(form, '')
+  },
   async reload() { await refresh(); render() },
   'auth-reset'() { state.auth = 'reset'; state.authMessage = ''; render() },
   'auth-signin'() { state.auth = 'signin'; state.authMessage = ''; render() },
@@ -401,7 +399,7 @@ document.addEventListener('change', async (event) => {
     state.filters[filter] = element.value
     if (filter === 'kind' && state.filters.category && findCategory(state.filters.category)?.kind !== element.value && element.value) state.filters.category = ''
     render()
-    app.querySelector(`[data-filter="${filter}"]:is(:checked, [type="date"], select)`)?.focus()
+    app.querySelector(`[data-filter="${filter}"]:is(:checked, select)`)?.focus()
   } else if (control === 'pay') {
     await markPaid(element)
   } else if (control === 'editor-kind') {
@@ -412,7 +410,13 @@ document.addEventListener('change', async (event) => {
   } else if (control === 'move-category') {
     element.form.querySelector('[data-move-positions]').innerHTML = choices('Position', 'before', formOptions(element.value, element.form.dataset.id), '')
   } else if (control) {
-    if (!element.value || (control === 'month' && element.value > localDate().slice(0, 7))) return
+    if (['month', 'historyMonth', 'planMonth'].includes(control)) {
+      const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(element.value) && element.value >= '0001-01'
+      if (!validMonth || (control !== 'planMonth' && element.value > localDate().slice(0, 7))) {
+        element.value = state[control]
+        return
+      }
+    }
     state[control] = element.value
     render()
     app.querySelector(`[data-control="${control}"]:is(:checked, [type="month"])`)?.focus()
@@ -450,6 +454,19 @@ document.addEventListener('submit', async (event) => {
   const values = Object.fromEntries(new FormData(form))
   const { id, table, editing } = form.dataset
   if (type === 'auth') { await submitAuth(form, values); return }
+  if (type === 'export-transactions') {
+    const { from, to, applyFilters } = values
+    fieldError(form, '')
+    if (from && to && from > to) {
+      fieldError(form, 'Choose a To date on or after the From date.', form.elements.to)
+      return
+    }
+    const filters = applyFilters ? state.filters : emptyFilters()
+    const rows = filterTransactions(state.transactions, { ...filters, from, to })
+    if (!rows.length) { fieldError(form, 'No transactions match this export. Try a different date range or filters.'); return }
+    saveCsv(rows, Boolean(from || to || filters.kind || filters.category))
+    return
+  }
   if (type === 'payment-date') {
     state.paymentDates.set(id, values.date)
     closeModal()
