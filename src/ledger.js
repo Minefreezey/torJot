@@ -25,16 +25,23 @@ export function presentCategories(rows) {
   }).sort((a, b) => a.sort_order - b.sort_order || a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
 }
 export const pad = (number) => String(number).padStart(2, '0')
-export const localDate = (date = new Date()) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+export const localDate = (date = new Date()) => `${String(date.getFullYear()).padStart(4, '0')}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+const asDate = (date) => new Date(`${date}T12:00:00`)
 export const monthShift = (month, direction) => {
-  const [year, number] = month.split('-').map(Number)
-  return localDate(new Date(year, number - 1 + direction, 1)).slice(0, 7)
+  const date = asDate(`${month}-01`)
+  date.setMonth(date.getMonth() + direction)
+  return localDate(date).slice(0, 7)
 }
 export const monthEnd = (month) => {
-  const [year, number] = month.split('-').map(Number)
-  return localDate(new Date(year, number, 0))
+  const date = asDate(`${month}-01`)
+  date.setMonth(date.getMonth() + 1, 0)
+  return localDate(date)
 }
-const asDate = (date) => new Date(`${date}T12:00:00`)
+export function dayShift(date, direction) {
+  const day = asDate(date)
+  day.setDate(day.getDate() + direction)
+  return localDate(day)
+}
 export const displayDate = (date) => asDate(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 export const displayMonth = (month) => asDate(`${month}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 export const monthName = (number) => new Date(2020, number - 1, 1).toLocaleDateString('en-GB', { month: 'short' })

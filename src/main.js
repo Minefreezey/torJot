@@ -1,7 +1,7 @@
 import { createIcons, ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, TrendingUp, Utensils, Wallet, X, Zap } from 'lucide'
 import { checked, cloudLedger, demoMode, supabase } from './backend.js'
-import { categoryOf, csvFor, demoLedger, displayDate, localDate, monthEnd, monthShift, parseAmount, presentCategories } from './ledger.js'
-import { action, authScreen, categoryEditor, categoryOptions, choices, editor, esc, filteredTransactions, history, icon, manageCategories, orderedCards, overview, paidMap, planner, shell, sortedTransactions } from './views.js'
+import { categoryOf, csvFor, dayShift, demoLedger, displayDate, localDate, monthEnd, monthShift, parseAmount, presentCategories } from './ledger.js'
+import { action, authScreen, categoryEditor, categoryOptions, choices, editor, editorCategories, esc, filteredTransactions, history, icon, manageCategories, orderedCards, overview, paidMap, planner, shell, sortedTransactions, transactionCalendar, transactionDateLabel } from './views.js'
 import './style.css'
 
 const icons = { ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, TrendingUp, Utensils, Wallet, X, Zap }
@@ -92,7 +92,7 @@ function showModal(title, content) {
   openDialog.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">${esc(title)}</h2><button type="button" class="icon-button" data-action="close-modal" aria-label="Close">${icon('X', 20)}</button></div><div class="dialog-body">${content}</div>`
   if (!openDialog.open) openDialog.showModal()
   drawIcons()
-  const firstControl = openDialog.querySelector('input:not([type="radio"]), input[type="radio"]:checked, textarea, .dialog-body button')
+  const firstControl = openDialog.querySelector('input:not([type="radio"],[type="hidden"]), input[type="radio"]:checked, textarea, .dialog-body button:not([hidden])')
   firstControl?.focus()
 }
 
@@ -158,6 +158,43 @@ const findCard = (id) => state.planned.find((card) => card.id === id)
 const findTransaction = (id) => state.transactions.find((row) => row.id === id)
 const findCategory = (id) => categoryOf(id, state.categories)
 
+function showTransactionCalendar(field, month, focusDate, monthStep) {
+  const today = localDate()
+  const selected = field.querySelector('[name="date"]').value
+  const calendar = field.querySelector('[data-transaction-calendar]')
+  const firstDay = month === selected.slice(0, 7) ? selected : `${month}-01`
+  const focused = focusDate ?? (firstDay <= today ? firstDay : today)
+  calendar.innerHTML = transactionCalendar(month, selected, today, focused)
+  calendar.dataset.month = month
+  calendar.hidden = false
+  field.querySelector('[data-action="toggle-transaction-calendar"]').setAttribute('aria-expanded', 'true')
+  drawIcons()
+  const navigation = monthStep && calendar.querySelector(`[data-step="${monthStep}"]:not(:disabled)`)
+  const focusTarget = navigation || calendar.querySelector('.calendar-day[tabindex="0"]')
+  focusTarget?.focus()
+}
+
+function closeTransactionCalendar(field) {
+  field.querySelector('[data-transaction-calendar]').hidden = true
+  const trigger = field.querySelector('[data-action="toggle-transaction-calendar"]')
+  trigger.setAttribute('aria-expanded', 'false')
+  trigger.focus()
+}
+
+function collapseTransactionCategories(radio) {
+  const category = findCategory(radio.value)
+  if (!category || !radio.checked) return
+  const form = radio.form
+  const summary = form.querySelector('[data-action="open-transaction-categories"]')
+  summary.querySelector('[data-selected-category]').textContent = category.label
+  radio.closest('[data-editor-categories]').hidden = true
+  summary.hidden = false
+  // Focus during the user's tap so mobile browsers can open the on-screen keyboard.
+  const amount = form.elements.amount
+  amount.focus()
+  amount.select()
+}
+
 async function markPaid(checkbox) {
   checkbox.checked = false
   const id = checkbox.dataset.id
@@ -214,6 +251,30 @@ const handlers = {
   'edit-transaction'({ id }) {
     const row = findTransaction(id)
     if (row) showModal('Edit transaction', editor('transaction', row, state))
+  },
+  'toggle-transaction-calendar'(_, button) {
+    const field = button.closest('[data-transaction-date]')
+    if (button.getAttribute('aria-expanded') === 'true') { closeTransactionCalendar(field); return }
+    const today = localDate()
+    const date = field.querySelector('[name="date"]').value
+    showTransactionCalendar(field, (date > today ? today : date).slice(0, 7))
+  },
+  'calendar-month'({ step }, button) {
+    const calendar = button.closest('[data-transaction-calendar]')
+    const month = monthShift(calendar.dataset.month, Number(step))
+    showTransactionCalendar(button.closest('[data-transaction-date]'), month, undefined, step)
+  },
+  'choose-transaction-date'({ date }, button) {
+    const field = button.closest('[data-transaction-date]')
+    field.querySelector('[name="date"]').value = date
+    field.querySelector('#transaction-date-value').textContent = transactionDateLabel(date, localDate())
+    closeTransactionCalendar(field)
+  },
+  'open-transaction-categories'(_, button) {
+    const options = button.form.querySelector('[data-editor-categories]')
+    button.hidden = true
+    options.hidden = false
+    options.querySelector(':checked')?.focus()
   },
   'new-category'() { showModal('Add category', categoryEditor()) },
   'edit-category'({ id }) {
@@ -291,8 +352,46 @@ const handlers = {
 }
 
 document.addEventListener('click', (event) => {
+  if (event.target.matches('[data-transaction-category]')) {
+    collapseTransactionCategories(event.target)
+    return
+  }
   const button = event.target.closest('[data-action]')
   if (button) handlers[button.dataset.action]?.(button.dataset, button)
+})
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    const calendar = openDialog?.querySelector('[data-transaction-calendar]:not([hidden])')
+    if (calendar) {
+      event.preventDefault()
+      closeTransactionCalendar(calendar.closest('[data-transaction-date]'))
+    }
+    return
+  }
+  if (event.target.matches('[data-transaction-category]')) {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      event.target.checked = true
+      collapseTransactionCategories(event.target)
+    }
+    const move = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key]
+    if (move) {
+      event.preventDefault()
+      const radios = [...event.target.closest('fieldset').querySelectorAll('[data-transaction-category]')]
+      const next = radios[(radios.indexOf(event.target) + move + radios.length) % radios.length]
+      next.checked = true
+      next.focus()
+    }
+    return
+  }
+  if (!event.target.matches('.calendar-day')) return
+  const direction = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key]
+  if (!direction) return
+  event.preventDefault()
+  const date = dayShift(event.target.dataset.date, direction)
+  if (date < '0001-01-01' || date > localDate()) return
+  showTransactionCalendar(event.target.closest('[data-transaction-date]'), date.slice(0, 7), date)
 })
 
 document.addEventListener('change', async (event) => {
@@ -306,7 +405,10 @@ document.addEventListener('change', async (event) => {
   } else if (control === 'pay') {
     await markPaid(element)
   } else if (control === 'editor-kind') {
-    element.form.querySelector('[data-editor-categories]').innerHTML = choices('Category', 'category', categoryOptions(state.categories, element.value), '', { required: true })
+    const options = element.form.querySelector('[data-editor-categories]')
+    element.form.querySelector('[data-action="open-transaction-categories"]').hidden = true
+    options.innerHTML = editorCategories(state.categories, element.value, '', true)
+    options.hidden = false
   } else if (control === 'move-category') {
     element.form.querySelector('[data-move-positions]').innerHTML = choices('Position', 'before', formOptions(element.value, element.form.dataset.id), '')
   } else if (control) {
@@ -380,6 +482,10 @@ document.addEventListener('submit', async (event) => {
   catch (error) { fieldError(form, error.message, form.elements.amount); return }
   if (type === 'plan' && !values.title.trim()) { fieldError(form, 'Enter a title.', form.elements.title); return }
   if (!values.category) { fieldError(form, 'Add a category of this type in Categories before saving.'); return }
+  if (type === 'transaction' && (!values.date || values.date > localDate())) {
+    fieldError(form, 'Choose today or an earlier date.', form.querySelector('[data-action="toggle-transaction-calendar"]'))
+    return
+  }
   const base = { id, amount_minor: amount, category_id: values.category, note: values.note }
   const row = type === 'plan'
     ? { ...base, title: values.title.trim(), expected_on: values.date || null, ...(editing === 'true' ? {} : { plan_month: `${state.planMonth}-01` }) }

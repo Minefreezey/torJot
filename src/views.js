@@ -1,4 +1,4 @@
-import { amountText, breakdown, cashFlow, categoryOf, displayDate, displayMonth, money, monthName, pad, sum } from './ledger.js'
+import { amountText, breakdown, cashFlow, categoryOf, displayDate, displayMonth, localDate, money, monthEnd, monthName, pad, sum } from './ledger.js'
 
 export const esc = (value = '') => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character])
 export const icon = (name, size = 20) => `<i data-lucide="${name.replace(/[A-Z]/g, (letter, index) => `${index ? '-' : ''}${letter.toLowerCase()}`)}" width="${size}" height="${size}" aria-hidden="true"></i>`
@@ -253,16 +253,69 @@ export function authScreen(mode, message = '') {
     ${mode === 'signin' ? action('Forgot password?', 'auth-reset', { style: 'quiet' }) : mode === 'reset' ? action('Back to sign in', 'auth-signin', { style: 'quiet' }) : ''}</section></main>`
 }
 
+export function transactionDateLabel(date, today) {
+  return `${date === today ? 'Today · ' : ''}${displayDate(date)}`
+}
+
+export function transactionCalendar(month, selected, today, focused) {
+  const days = Number(monthEnd(month).slice(-2))
+  const offset = (new Date(`${month}-01T12:00:00`).getDay() + 6) % 7
+  const currentMonth = today.slice(0, 7)
+  return `<div class="calendar-heading">
+    <button type="button" class="icon-button" data-action="calendar-month" data-step="-1" aria-label="Previous month" ${month === '0001-01' ? 'disabled' : ''}>${icon('ChevronLeft', 18)}</button>
+    <strong aria-live="polite">${displayMonth(month)}</strong>
+    <button type="button" class="icon-button" data-action="calendar-month" data-step="1" aria-label="Next month" ${month >= currentMonth ? 'disabled' : ''}>${icon('ChevronRight', 18)}</button>
+  </div><div class="calendar-grid">
+    ${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((day) => `<span aria-hidden="true">${day}</span>`).join('')}
+    ${'<span aria-hidden="true"></span>'.repeat(offset)}
+    ${Array.from({ length: days }, (_, index) => {
+      const day = index + 1
+      const date = `${month}-${pad(day)}`
+      return `<button type="button" class="calendar-day" data-action="choose-transaction-date" data-date="${date}"
+        aria-label="${displayDate(date)}" aria-pressed="${date === selected}" tabindex="${date === focused ? 0 : -1}"
+        ${date === today ? 'aria-current="date"' : ''} ${date > today ? 'disabled' : ''}>${day}</button>`
+    }).join('')}
+  </div>`
+}
+
+export function editorCategories(available, kind, selected, transaction = false) {
+  return choices('Category', 'category', categoryOptions(available, kind), selected, {
+    attribute: transaction ? 'data-transaction-category' : '', required: true,
+  })
+}
+
+function transactionDateField(date, today) {
+  return `<div class="entry-field" data-transaction-date>
+    <span id="transaction-date-label">Transaction date</span>
+    <button type="button" class="entry-choice" data-action="toggle-transaction-calendar" aria-expanded="false" aria-controls="transaction-calendar" aria-labelledby="transaction-date-label transaction-date-value">
+      ${icon('CalendarDays', 18)}<strong id="transaction-date-value">${transactionDateLabel(date, today)}</strong>${icon('ChevronDown', 16)}
+    </button>
+    <input type="hidden" name="date" value="${date}">
+    <div id="transaction-calendar" class="transaction-calendar" data-transaction-calendar role="group" aria-label="Calendar" hidden></div>
+  </div>`
+}
+
 export function editor(type, row, state, category) {
   const plan = type === 'plan'
   const kind = plan ? 'expense' : row?.kind ?? 'expense'
   const id = row?.id ?? crypto.randomUUID()
   const categoryId = row?.category_id ?? category ?? ''
+  const today = localDate()
+  const amount = `<label>${plan ? 'Estimated amount (THB)' : 'Amount (THB)'}<input name="amount" inputmode="decimal" value="${row ? amountText(row.amount_minor, false) : ''}" placeholder="0.00" required></label>`
+  const categories = editorCategories(state.categories, kind, categoryId, !plan)
+  const note = `<label>Note <span class="optional">optional</span><textarea name="note" maxlength="${plan ? 1000 : 1101}" rows="3">${esc(row?.note)}</textarea></label>`
   return `<form data-form="${type}" data-id="${id}" data-editing="${Boolean(row)}" class="form-stack">
-    ${plan ? `<label>Title<input name="title" maxlength="100" value="${esc(row?.title)}" placeholder="Electricity" required></label>` : choices('Type', 'kind', typeChoices, kind, { attribute: 'data-control="editor-kind"' })}
-    <label>${plan ? 'Estimated amount (THB)' : 'Amount (THB)'}<input name="amount" inputmode="decimal" value="${row ? amountText(row.amount_minor, false) : ''}" placeholder="0.00" required></label>
-    <div data-editor-categories>${choices('Category', 'category', categoryOptions(state.categories, kind), categoryId, { required: true })}</div>
-    <label>Note <span class="optional">optional</span><textarea name="note" maxlength="${plan ? 1000 : 1101}" rows="3">${esc(row?.note)}</textarea></label>
-    <label>${plan ? 'Expected date <span class="optional">optional</span>' : 'Transaction date'}<input name="date" type="date" value="${esc(plan ? row?.expected_on : row?.occurred_on ?? state.today)}" ${plan ? `min="${state.planMonth}-01" max="${state.monthEnd}"` : `required max="${state.today}"`}></label>
+    ${plan ? `<label>Title<input name="title" maxlength="100" value="${esc(row?.title)}" placeholder="Electricity" required></label>
+      ${amount}${categories}${note}
+      <label>Expected date <span class="optional">optional</span><input name="date" type="date" value="${esc(row?.expected_on)}" min="${state.planMonth}-01" max="${state.monthEnd}"></label>`
+    : `${transactionDateField(row?.occurred_on ?? today, today)}
+      ${choices('Type', 'kind', typeChoices, kind, { attribute: 'data-control="editor-kind"' })}
+      <div class="entry-field">
+        <button type="button" class="entry-choice" data-action="open-transaction-categories" aria-expanded="false" aria-controls="transaction-categories" hidden>
+          ${icon('Tags', 18)}<span class="entry-summary"><small>Category</small><strong data-selected-category></strong></span>${icon('ChevronDown', 16)}
+        </button>
+        <div id="transaction-categories" data-editor-categories>${categories}</div>
+      </div>
+      ${amount}${note}`}
     <p class="form-error" role="alert" hidden></p><div class="dialog-actions">${row ? action('Delete', 'confirm-delete', { style: 'danger', attrs: `data-id="${id}" data-table="${plan ? 'planned_expenses' : 'transactions'}"` }) : ''}<button class="button primary" type="submit">${row ? 'Save changes' : plan ? 'Add expense card' : 'Save transaction'}</button></div></form>`
 }
