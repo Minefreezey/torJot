@@ -76,8 +76,12 @@ function picker(month, target, today, canAdvance = true) {
   </div>`
 }
 
-function metric(label, amount, glyph, style, detail = '') {
-  return `<article class="metric ${style}"><div class="metric-caption"><span class="metric-icon">${icon(glyph, 19)}</span><span>${label}</span></div><strong>${money(amount)}</strong><small>${detail}</small></article>`
+function metric(label, amount, glyph, style, detail = '', breakdown = []) {
+  return `<article class="metric ${style}">
+    <div class="metric-caption"><span class="metric-icon">${icon(glyph, 19)}</span><span>${label}</span></div>
+    <strong>${money(amount)}</strong>${detail ? `<small>${detail}</small>` : ''}
+    ${breakdown.length ? `<dl class="metric-breakdown">${breakdown.map(([caption, value]) => `<div><dt>${caption}</dt><dd>${money(value)}</dd></div>`).join('')}</dl>` : ''}
+  </article>`
 }
 
 function chartData(rows, state) {
@@ -150,16 +154,19 @@ export function overview(state) {
   const key = state.period === 'year' ? state.month.slice(0, 4) : state.month
   const rows = sortedTransactions(state.transactions.filter((row) => row.occurred_on.startsWith(key)))
   return `<div class="period-tools">${picker(state.month, 'month', state.today, false)}${periods('Summary period', 'period', [['month', 'Monthly'], ['year', 'Yearly']], state.period)}</div>
-    ${cashFlowMetrics(rows, 'Period totals')}<div class="analytics">${flowChart(state)}${categoryChart(rows, state)}</div>
+    ${cashFlowMetrics(rows, pendingPlanTotal(state, key), 'Period totals')}<div class="analytics">${flowChart(state)}${categoryChart(rows, state)}</div>
     <section class="panel recent"><div class="panel-heading"><div><h2>Recent transactions</h2></div>${action('View all', 'navigate', { attrs: 'data-page="history"', style: 'quiet' })}</div><div class="transactions">${transactionRows(rows.slice(0, 5), state.categories)}</div></section>`
 }
 
-function cashFlowMetrics(rows, label) {
+function cashFlowMetrics(rows, pendingTotal, label, { totalPlanned } = {}) {
   const totals = cashFlow(rows)
+  const projectedExpenses = totals.expense + pendingTotal
+  const expenseBreakdown = [['Projected expenses', projectedExpenses]]
+  if (totalPlanned !== undefined) expenseBreakdown.push(['All planned expenses', totalPlanned])
   return `<section class="metrics" aria-label="${label}">
-      ${metric('Net cash flow', totals.net, 'Wallet', 'net', 'Income minus expenses')}
-      ${metric('Total income', totals.income, 'ArrowDownLeft', 'incoming', `${rows.filter((row) => row.kind === 'income').length} income entries`)}
-      ${metric('Total expenses', totals.expense, 'ArrowUpRight', 'outgoing', `${rows.filter((row) => row.kind === 'expense').length} expense entries`)}
+      ${metric('Net cash flow', totals.net, 'Wallet', 'net', 'Income minus expenses', [['Projected net cash flow', totals.income - projectedExpenses]])}
+      ${metric('Total income', totals.income, 'ArrowDownLeft', 'incoming', `${rows.filter((row) => row.kind === 'income').length} income entries`, [['Projected income', totals.income]])}
+      ${metric('Total expenses', totals.expense, 'ArrowUpRight', 'outgoing', `${rows.filter((row) => row.kind === 'expense').length} expense entries`, expenseBreakdown)}
     </section>`
 }
 
@@ -191,7 +198,7 @@ export function history(state) {
     days.get(row.occurred_on).push(row)
   }
   return `<div class="period-tools">${picker(state.historyMonth, 'historyMonth', state.today, false)}</div>
-    ${cashFlowMetrics(rows, 'Monthly transaction totals')}
+    ${cashFlowMetrics(rows, pendingPlanTotal(state, state.historyMonth, state.filters), 'Monthly transaction totals')}
     <section class="panel history-panel"><div class="panel-heading"><div><h2>Transaction history</h2><p>${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}</p></div>${action('Export CSV', 'export-menu', { symbol: 'Download' })}</div>
     <div class="filters">
     ${choices('Type', 'filter-kind', [['', 'All types'], ...typeChoices], state.filters.kind, { attribute: 'data-filter="kind"' })}
@@ -235,6 +242,14 @@ export function categoryEditor(category) {
 }
 
 export const paidMap = (state) => new Map(state.transactions.filter((row) => row.planned_expense_id).map((row) => [row.planned_expense_id, row]))
+const pendingPlanCards = (cards, paid) => cards.filter((card) => !paid.has(card.id))
+
+function pendingPlanTotal(state, period, { kind, category } = {}) {
+  if (kind === 'income') return 0n
+  const cards = state.planned.filter((card) => card.plan_month.startsWith(`${period}-`) && (!category || card.category_id === category))
+  return sum(pendingPlanCards(cards, paidMap(state)))
+}
+
 export const orderedCards = (state, category) => state.planned.filter((card) => card.category_id === category && card.plan_month === `${state.planMonth}-01`)
   .sort((a, b) => Number(a.position) - Number(b.position) || a.id.localeCompare(b.id))
 
@@ -253,9 +268,16 @@ export function planner(state) {
   const paid = paidMap(state)
   const cards = state.planned.filter((card) => card.plan_month === `${state.planMonth}-01`)
   const expenseCategories = state.categories.filter((category) => category.kind === 'expense')
-  const paidCount = cards.filter((card) => paid.has(card.id)).length
+  const pending = pendingPlanCards(cards, paid)
+  const totalPlanned = sum(cards)
+  const remaining = sum(pending)
+  const rows = state.transactions.filter((row) => row.occurred_on.startsWith(`${state.planMonth}-`))
   return `<div class="period-tools">${picker(state.planMonth, 'planMonth', state.today)}</div>
-    <section class="metrics planner-metrics" aria-label="Monthly plan totals">${metric('Total planned', sum(cards), 'CalendarDays', 'net', `${cards.length} ${cards.length === 1 ? 'expense' : 'expenses'} planned`)}${metric('Remaining estimate', sum(cards.filter((card) => !paid.has(card.id))), 'Wallet', 'outgoing', `${cards.length - paidCount} pending`)}${metric('Paid card estimates', sum(cards.filter((card) => paid.has(card.id))), 'CircleCheck', 'incoming', `${paidCount} marked as paid`)}</section>
+    ${cashFlowMetrics(rows, remaining, 'Monthly plan totals', { totalPlanned })}
+    <dl class="panel plan-status">
+      <div><dt>Remaining estimate</dt><dd>${money(remaining)}</dd><small>${pending.length} pending</small></div>
+      <div><dt>Paid card estimates</dt><dd>${money(totalPlanned - remaining)}</dd></div>
+    </dl>
     <div class="folder-grid">${expenseCategories.map((category) => {
       const folder = orderedCards(state, category.id)
       const ordered = [...folder.filter((card) => !paid.has(card.id)), ...folder.filter((card) => paid.has(card.id))]

@@ -111,6 +111,13 @@ svg { display: block; flex: 0 0 auto; pointer-events: none; }
 .net .metric-caption, .metric.net small { color: #f4eeff; }
 .metric strong { font-size: clamp(1.35rem, 2.35vw, 2rem); font-weight: 750; line-height: 1.13; letter-spacing: -.05em; overflow-wrap: anywhere; }
 .metric small { color: var(--muted); font-size: .79rem; }
+.metric-breakdown { display: grid; gap: .33rem; margin: .25rem 0 0; color: var(--muted); font-size: .81rem; }
+.metric-breakdown > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .15rem .45rem; }
+.metric-breakdown dd { margin: 0; color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.metric.net .metric-breakdown, .metric.net .metric-breakdown dd { color: #f4eeff; }
+.plan-status { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; margin: 0 0 1rem; }
+.plan-status dt, .plan-status small { color: var(--muted); font-size: .82rem; }
+.plan-status dd { margin: .18rem 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .analytics { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 1rem; margin-bottom: 1.15rem; }
 .panel { padding: 1.12rem; }
 .panel-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: .6rem; }
