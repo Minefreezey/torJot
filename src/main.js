@@ -401,7 +401,7 @@ document.addEventListener('change', async (event) => {
     state.filters[filter] = element.value
     if (filter === 'kind' && state.filters.category && findCategory(state.filters.category)?.kind !== element.value && element.value) state.filters.category = ''
     render()
-    app.querySelector(`[data-filter="${filter}"]:is(:checked, [type="date"])`)?.focus()
+    app.querySelector(`[data-filter="${filter}"]:is(:checked, [type="date"], select)`)?.focus()
   } else if (control === 'pay') {
     await markPaid(element)
   } else if (control === 'editor-kind') {

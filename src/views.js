@@ -166,6 +166,7 @@ export function filteredTransactions(state) {
 
 export function history(state) {
   const rows = filteredTransactions(state)
+  const categoryFilters = [['', 'All categories'], ...categoryOptions(state.categories, state.filters.kind)]
   const days = new Map()
   for (const row of rows) {
     if (!days.has(row.occurred_on)) days.set(row.occurred_on, [])
@@ -174,7 +175,10 @@ export function history(state) {
   return `<section class="panel history-panel"><div class="panel-heading"><div><h2>Transaction history</h2><p>${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}</p></div>${action('Export CSV', 'export-menu', { symbol: 'Download' })}</div>
     <div class="filters"><div class="date-filters"><label>From<input type="date" data-filter="from" value="${esc(state.filters.from)}"></label><label>To<input type="date" data-filter="to" value="${esc(state.filters.to)}" min="${esc(state.filters.from)}"></label></div>
     ${choices('Type', 'filter-kind', [['', 'All types'], ...typeChoices], state.filters.kind, { attribute: 'data-filter="kind"' })}
-    ${choices('Category', 'filter-category', [['', 'All categories'], ...categoryOptions(state.categories, state.filters.kind)], state.filters.category, { attribute: 'data-filter="category"' })}
+    <label class="category-filter">Category<span class="category-filter-control">
+      <select data-filter="category">${categoryFilters.map(([id, label]) => `<option value="${esc(id)}" ${id === state.filters.category ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>
+      ${icon('ChevronDown', 16)}
+    </span></label>
     ${action('Clear filters', 'clear-filters', { style: 'quiet' })}</div>
     <div class="daily-history">${[...days].map(([date, entries]) => {
       const totals = cashFlow(entries)
