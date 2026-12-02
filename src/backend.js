@@ -31,19 +31,26 @@ async function allRows(table) {
 
 export const cloudLedger = {
   async load() {
-    const [transactions, planned] = await Promise.all([allRows('transactions'), allRows('planned_expenses')])
-    return { transactions, planned }
+    const [transactions, planned, categories] = await Promise.all([
+      allRows('transactions'), allRows('planned_expenses'), allRows('ledger_categories'),
+    ])
+    return { transactions, planned, categories }
   },
   async save(table, { id, ...values }, editing) {
     const source = supabase.from(table)
     if (editing) {
       await checked(source.update(values).eq('id', id).select('id').single())
     } else {
-      await checked(source.upsert({ id, ...values }, { onConflict: 'id', ignoreDuplicates: true }))
+      await checked(source.upsert({ id, ...values }, {
+        onConflict: table === 'ledger_categories' ? 'user_id,id' : 'id', ignoreDuplicates: true,
+      }))
     }
   },
   async remove(table, id) {
     await checked(supabase.from(table).delete().eq('id', id))
+  },
+  async deleteCategory(id, replacement) {
+    await checked(supabase.rpc('delete_ledger_category', { p_id: id, p_replacement: replacement }))
   },
   async pay(card, date) {
     await checked(supabase.rpc('record_planned_payment', { p_card_id: card.id, p_date: date }))

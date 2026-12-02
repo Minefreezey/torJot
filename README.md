@@ -30,11 +30,14 @@ Open [TorJot at `127.0.0.1:5173`](http://127.0.0.1:5173/). The sample workspace 
 3. Run `npm run dev -- --port 5173 --strictPort` and open the app at `http://127.0.0.1:5173`. Use `127.0.0.1` consistently so the app and email callback share the same origin. The app should show **Sign in**.
 4. Open local Supabase Studio, normally `http://127.0.0.1:54323`. Under **Authentication → Users**, send an invitation to a test address such as `torjot-test@example.com`. Open Mailpit, normally `http://127.0.0.1:54324`, and follow the invitation link. In TorJot, select **Accept invitation** and set a password of at least 12 characters. Mailpit also receives password reset messages. [Supabase invitations](https://supabase.com/docs/guides/auth/users#inviting-users) · [Local Auth testing](https://supabase.com/docs/guides/auth/testing-auth-flows)
 
+If your local stack was already running, use `npx supabase migration up` to apply pending migrations and retain your test data. [Supabase migration commands](https://supabase.com/docs/reference/cli/introduction#supabase-migration-up)
+
 #### Local test checklist
 
 - Add a **930 THB Electricity** card, drag it to another folder and back, and reload to confirm the card and its position persist.
 - Tick **Mark as paid** and confirm that exactly one matching expense appears in history. Confirm it defaults to today, then change the date in history. To test a different date before recording, use the pending card's **Change payment date** option.
 - Add an income entry, check the category, monthly, and yearly charts, and download a CSV from **Transactions**. The CSV should include the recorded electricity expense with the edited date.
+- Confirm that transactions on the same date are grouped and that their daily totals follow the selected filters. In **Categories**, add an expense category, rename it, assign a card to it, then delete it with a same-type replacement. The card should remain in the planner under the replacement.
 - Sign out and request a password reset. Complete it from Mailpit and sign in again. Invite a second test account and check that its planner and history are empty.
 
 #### Preview the production build locally
@@ -47,12 +50,12 @@ Stop Vite with `Ctrl+C` and stop Supabase with `npx supabase stop`. To deliberat
 
 - Vite serves the JavaScript frontend. The frontend calculates summaries from paginated ledger data and builds the CSV in the browser.
 - Supabase Auth provides invite-only email and password sign-in. Row Level Security restricts actual transactions and planned cards to their account owner.
-- Postgres stores dates as calendar dates and amounts as integer satang. The schema includes preset `categories`, `transactions`, and `planned_expenses`. The planner month is a field on each card, so an empty month needs no separate database row.
+- Postgres stores dates as calendar dates and amounts as integer satang. The `categories` table provides starters for each account's editable `ledger_categories`. Transactions and planned cards reference categories owned by the same account. The planner month is a field on each card, so an empty month needs no separate database row.
 - The `record_planned_payment` database function creates an expense linked uniquely to its card. The `move_planned_expense` function updates a card's category and ordering together. The browser accesses these functions using the signed-in user's session.
 
 ## Configure Supabase and Netlify
 
-1. Apply the [initial migration](supabase/migrations/20261202000100_initial_ledger.sql) to the target Supabase project through your migration workflow or the SQL editor. In Supabase Auth, enable email/password, disable public registration and anonymous sign-ins, and set the minimum password length to 12. The project owner sends invitations from Supabase Auth.
+1. Apply any pending [database migrations](supabase/migrations/) in order. The editable categories migration preserves existing transaction and planner assignments. In Supabase Auth, enable email/password, disable public registration and anonymous sign-ins, and set the minimum password length to 12. The project owner sends invitations from Supabase Auth.
 2. Connect the repository to Netlify. The checked-in [netlify.toml](netlify.toml) sets the build command, output directory, and callback route. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Netlify's build environment. For local development against the same services, copy [.env.example](.env.example) to `.env.local` and fill in those two public client values. Privileged database and service credentials belong in Supabase administration. [Netlify Vite deployment](https://docs.netlify.com/build/frameworks/framework-setup-guides/vite/) · [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys)
 3. Set the Supabase Auth Site URL to the deployed Netlify origin. Allow that origin's `/auth/confirm` URL. Add `http://127.0.0.1:5173/auth/confirm` while testing against the project locally. Install the [invitation template](supabase/templates/invite.html) and [recovery template](supabase/templates/recovery.html) in Supabase Auth. An explicit button in TorJot consumes the one-time token, so opening the page alone leaves it available for the recipient. [Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-templates)
 4. Configure custom SMTP for invite and recovery emails to users outside the Supabase project team. Then verify invitation acceptance, sign-in, password reset, cross-account isolation, card payment, and CSV download against the deployed site. [Supabase SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp)

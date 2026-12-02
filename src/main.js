@@ -1,10 +1,10 @@
-import { createIcons, ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Ticket, TrendingUp, Utensils, Wallet, X, Zap } from 'lucide'
+import { createIcons, ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, TrendingUp, Utensils, Wallet, X, Zap } from 'lucide'
 import { checked, cloudLedger, demoMode, supabase } from './backend.js'
-import { categoryOf, csvFor, demoLedger, displayDate, localDate, monthEnd, monthShift, parseAmount } from './ledger.js'
-import { action, authScreen, categoryOptions, editor, esc, filteredTransactions, history, icon, orderedCards, overview, paidMap, planner, shell, sortedTransactions } from './views.js'
+import { categoryOf, csvFor, demoLedger, displayDate, localDate, monthEnd, monthShift, parseAmount, presentCategories } from './ledger.js'
+import { action, authScreen, categoryEditor, categoryOptions, choices, editor, esc, filteredTransactions, history, icon, manageCategories, orderedCards, overview, paidMap, planner, shell, sortedTransactions } from './views.js'
 import './style.css'
 
-const icons = { ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Ticket, TrendingUp, Utensils, Wallet, X, Zap }
+const icons = { ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, TrendingUp, Utensils, Wallet, X, Zap }
 const app = document.querySelector('#app')
 const today = localDate()
 const defaultMonth = demoMode ? monthShift(today.slice(0, 7), -1) : today.slice(0, 7)
@@ -12,7 +12,7 @@ const ledger = demoMode ? demoLedger(defaultMonth) : cloudLedger
 const emptyFilters = () => ({ from: '', to: '', kind: '', category: '' })
 const state = {
   page: 'overview', today, month: defaultMonth, planMonth: defaultMonth, period: 'month', chartMode: 'weeks', categoryKind: 'expense',
-  filters: emptyFilters(), transactions: [], planned: [], closedFolders: new Set(), paymentDates: new Map(), demo: demoMode,
+  filters: emptyFilters(), transactions: [], planned: [], categories: [], closedFolders: new Set(), paymentDates: new Map(), demo: demoMode,
   email: '', loadError: '', auth: 'loading', authMessage: '', ready: false,
 }
 const status = document.createElement('div')
@@ -43,7 +43,7 @@ function notify(message, error = false) {
 }
 
 function render() {
-  const pages = { overview, history, planner }
+  const pages = { overview, history, planner, categories: manageCategories }
   app.innerHTML = state.ready ? shell(state, pages[state.page](state)) : authScreen(state.auth, state.authMessage)
   drawIcons()
 }
@@ -53,7 +53,10 @@ async function refresh() {
   const sequence = ++refreshSequence
   try {
     const data = await ledger.load()
-    if (owner === accountId && sequence === refreshSequence) Object.assign(state, data, { loadError: '' })
+    if (owner === accountId && sequence === refreshSequence) {
+      Object.assign(state, data, { categories: presentCategories(data.categories), loadError: '' })
+      if (state.filters.category && !categoryOf(state.filters.category, state.categories)) state.filters.category = ''
+    }
   } catch {
     if (owner === accountId && sequence === refreshSequence) state.loadError = 'Couldn’t load the ledger. Check your connection and try again.'
   }
@@ -72,7 +75,7 @@ async function enter(session) {
 function leave() {
   accountId = null
   closeModal()
-  Object.assign(state, { ready: false, auth: 'signin', authMessage: '', email: '', transactions: [], planned: [], loadError: '',
+  Object.assign(state, { ready: false, auth: 'signin', authMessage: '', email: '', transactions: [], planned: [], categories: [], loadError: '',
     page: 'overview', filters: emptyFilters(), paymentDates: new Map(), closedFolders: new Set() })
   render()
 }
@@ -89,7 +92,8 @@ function showModal(title, content) {
   openDialog.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">${esc(title)}</h2><button type="button" class="icon-button" data-action="close-modal" aria-label="Close">${icon('X', 20)}</button></div><div class="dialog-body">${content}</div>`
   if (!openDialog.open) openDialog.showModal()
   drawIcons()
-  openDialog.querySelector('input, select, textarea, .dialog-body button')?.focus()
+  const firstControl = openDialog.querySelector('input:not([type="radio"]), input[type="radio"]:checked, textarea, .dialog-body button')
+  firstControl?.focus()
 }
 
 function closeModal() {
@@ -134,10 +138,14 @@ async function mutate(operation, message, { form, close = false, checkbox } = {}
     render()
     if (checkboxFocused && state.page === 'planner') app.querySelector(`[data-card="${checkbox.dataset.id}"] button`)?.focus({ preventScroll: true })
     notify(state.loadError ? `${message} Refresh the ledger to see the change.` : message)
-  } catch {
+  } catch (error) {
     if (owner !== accountId) return
-    const message = 'Couldn’t save the change. Check your connection and try again.'
-    if (form) fieldError(form, message)
+    const duplicate = form?.dataset.form === 'category' && error.code === '23505'
+    const changedCategory = form?.dataset.form === 'delete-category' && (error.code === '23503' || error.code === 'P0001')
+    const message = duplicate ? 'A category with this name already exists for this type.'
+      : changedCategory ? 'The category or its usage has changed. Close this dialog, refresh the page, and try again.'
+        : 'Couldn’t save the change. Check your connection and try again.'
+    if (form) fieldError(form, message, duplicate ? form.elements.label : undefined)
     else notify(message, true)
   } finally {
     busy = false
@@ -148,6 +156,7 @@ async function mutate(operation, message, { form, close = false, checkbox } = {}
 
 const findCard = (id) => state.planned.find((card) => card.id === id)
 const findTransaction = (id) => state.transactions.find((row) => row.id === id)
+const findCategory = (id) => categoryOf(id, state.categories)
 
 async function markPaid(checkbox) {
   checkbox.checked = false
@@ -160,8 +169,8 @@ async function markPaid(checkbox) {
 
 const formOptions = (category, before) => {
   const paid = paidMap(state)
-  return orderedCards(state, category).filter((item) => item.id !== before && !paid.has(item.id))
-    .map((item) => `<option value="${item.id}">Before ${esc(item.title)}</option>`).join('') + '<option value="" selected>End of folder</option>'
+  const items = orderedCards(state, category).filter((item) => item.id !== before && !paid.has(item.id))
+  return [['', 'End of folder'], ...items.map((item) => [item.id, `Before ${item.title}`])]
 }
 
 function saveCsv(filtered) {
@@ -171,7 +180,7 @@ function saveCsv(filtered) {
     notify('No transactions to export.', true)
     return
   }
-  const url = URL.createObjectURL(new Blob([csvFor(rows)], { type: 'text/csv;charset=utf-8' }))
+  const url = URL.createObjectURL(new Blob([csvFor(rows, state.categories)], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
   link.download = `torjot-${filtered ? 'filtered-' : ''}${localDate()}.csv`
@@ -206,6 +215,24 @@ const handlers = {
     const row = findTransaction(id)
     if (row) showModal('Edit transaction', editor('transaction', row, state))
   },
+  'new-category'() { showModal('Add category', categoryEditor()) },
+  'edit-category'({ id }) {
+    const category = findCategory(id)
+    if (category) showModal('Edit category', categoryEditor(category))
+  },
+  'delete-category'({ id }) {
+    const category = findCategory(id)
+    if (!category) return
+    const inUse = state.transactions.some((row) => row.category_id === id) || state.planned.some((row) => row.category_id === id)
+    const replacements = categoryOptions(state.categories, category.kind, id)
+    showModal('Delete category?', `<form data-form="delete-category" data-id="${id}" class="form-stack">
+      <p>${inUse ? `Choose a replacement for transactions and planned expenses using ${esc(category.label)}.` : `Remove ${esc(category.label)} from your categories?`}</p>
+      ${inUse && replacements.length ? choices('Replacement category', 'replacement', replacements, '', { required: true }) : ''}
+      ${inUse && !replacements.length ? '<p>Add another category of the same type first.</p>' : ''}
+      <p class="form-error" role="alert" hidden></p><div class="dialog-actions">${action('Cancel', 'close-modal')}
+        <button class="button danger" type="submit" ${inUse && !replacements.length ? 'disabled' : ''}>${inUse ? 'Replace and delete' : 'Delete category'}</button>
+      </div></form>`)
+  },
   'new-plan'({ id }) {
     showModal('Add planned expense', editor('plan', null, { ...state, monthEnd: monthEnd(state.planMonth) }, id))
   },
@@ -227,7 +254,10 @@ const handlers = {
   'move-card'({ id }) {
     const card = findCard(id)
     if (!card) return
-    showModal('Move planned expense', `<form data-form="move" data-id="${id}" class="form-stack"><label>Category<select name="category" aria-label="Category" data-control="move-category">${categoryOptions('expense', card.category_id)}</select></label><label>Position<select name="before" aria-label="Position">${formOptions(card.category_id, id)}</select></label><p class="form-error" role="alert" hidden></p><div class="dialog-actions"><button type="submit" class="button primary">Move card</button></div></form>`)
+    showModal('Move planned expense', `<form data-form="move" data-id="${id}" class="form-stack">
+      ${choices('Category', 'category', categoryOptions(state.categories, 'expense'), card.category_id, { attribute: 'data-control="move-category"' })}
+      <div data-move-positions>${choices('Position', 'before', formOptions(card.category_id, id), '')}</div>
+      <p class="form-error" role="alert" hidden></p><div class="dialog-actions"><button type="submit" class="button primary">Move card</button></div></form>`)
   },
   'confirm-delete'({ id, table }) {
     showModal(table === 'transactions' ? 'Delete transaction?' : 'Delete planned expense?', `<form data-form="delete" data-id="${id}" data-table="${table}" class="form-stack"><p>${table === 'transactions' && findTransaction(id)?.planned_expense_id ? 'Deleting this expense will also return its card to Pending.' : 'This entry will be removed from your ledger.'}</p><p class="form-error" role="alert" hidden></p><div class="dialog-actions">${action('Cancel', 'close-modal')}<button type="submit" class="button danger">Delete</button></div></form>`)
@@ -270,20 +300,20 @@ document.addEventListener('change', async (event) => {
   const { control, filter } = element.dataset
   if (filter) {
     state.filters[filter] = element.value
-    if (filter === 'kind' && state.filters.category && categoryOf(state.filters.category)?.kind !== element.value && element.value) state.filters.category = ''
+    if (filter === 'kind' && state.filters.category && findCategory(state.filters.category)?.kind !== element.value && element.value) state.filters.category = ''
     render()
-    app.querySelector(`[data-filter="${filter}"]`)?.focus()
+    app.querySelector(`[data-filter="${filter}"]:is(:checked, [type="date"])`)?.focus()
   } else if (control === 'pay') {
     await markPaid(element)
   } else if (control === 'editor-kind') {
-    element.form.elements.category.innerHTML = `<option value="">Select a category</option>${categoryOptions(element.value)}`
+    element.form.querySelector('[data-editor-categories]').innerHTML = choices('Category', 'category', categoryOptions(state.categories, element.value), '', { required: true })
   } else if (control === 'move-category') {
-    element.form.elements.before.innerHTML = formOptions(element.value, element.form.dataset.id)
+    element.form.querySelector('[data-move-positions]').innerHTML = choices('Position', 'before', formOptions(element.value, element.form.dataset.id), '')
   } else if (control) {
     if (!element.value || (control === 'month' && element.value > localDate().slice(0, 7))) return
     state[control] = element.value
     render()
-    app.querySelector(`[data-control="${control}"]`)?.focus()
+    app.querySelector(`[data-control="${control}"]:is(:checked, [type="month"])`)?.focus()
   }
 })
 
@@ -333,11 +363,23 @@ document.addEventListener('submit', async (event) => {
     await mutate(() => ledger.remove(table, id), 'Entry deleted.', { form, close: true })
     return
   }
+  if (type === 'delete-category') {
+    await mutate(() => ledger.deleteCategory(id, values.replacement || null), 'Category deleted.', { form, close: true })
+    return
+  }
   fieldError(form, '')
+  if (type === 'category') {
+    const label = values.label.trim()
+    if (!label) { fieldError(form, 'Enter a category name.', form.elements.label); return }
+    const row = { id, label, ...(editing === 'true' ? {} : { kind: values.kind }) }
+    await mutate(() => ledger.save('ledger_categories', row, editing === 'true'), 'Category saved.', { form, close: true })
+    return
+  }
   let amount
   try { amount = parseAmount(values.amount) }
   catch (error) { fieldError(form, error.message, form.elements.amount); return }
   if (type === 'plan' && !values.title.trim()) { fieldError(form, 'Enter a title.', form.elements.title); return }
+  if (!values.category) { fieldError(form, 'Add a category of this type in Categories before saving.'); return }
   const base = { id, amount_minor: amount, category_id: values.category, note: values.note }
   const row = type === 'plan'
     ? { ...base, title: values.title.trim(), expected_on: values.date || null, ...(editing === 'true' ? {} : { plan_month: `${state.planMonth}-01` }) }

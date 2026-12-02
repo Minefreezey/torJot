@@ -11,9 +11,19 @@ export const categories = [
   ['freelance', 'Freelance', 'Laptop', '#5b9de7'],
   ['investment', 'Investments', 'TrendingUp', '#8b79e8'],
   ['other-income', 'Other', 'Ellipsis', '#77839e'],
-].map(([id, label, icon, color], index) => ({ id, label, icon, color, kind: index < 8 ? 'expense' : 'income' }))
+].map(([id, label, icon, color], index) => ({
+  id, label, icon, color, kind: index < 8 ? 'expense' : 'income', sort_order: (index < 8 ? index + 1 : index - 7) * 10,
+}))
 
-export const categoryOf = (id) => categories.find((category) => category.id === id)
+export const categoryOf = (id, available = categories) => available.find((category) => category.id === id)
+export function presentCategories(rows) {
+  const palette = ['#6854df', '#218771', '#b95858', '#4d7ac7', '#a3589a', '#ad6b36']
+  return rows.map((row) => {
+    const preset = categoryOf(row.id)
+    const index = [...row.id].reduce((sum, character) => sum + character.charCodeAt(0), 0) % palette.length
+    return { icon: preset?.icon ?? 'Tags', color: preset?.color ?? palette[index], ...row }
+  }).sort((a, b) => a.sort_order - b.sort_order || a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
+}
 export const pad = (number) => String(number).padStart(2, '0')
 export const localDate = (date = new Date()) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 export const monthShift = (month, direction) => {
@@ -54,18 +64,18 @@ export function cashFlow(rows) {
   return { income, expense, net: income - expense }
 }
 
-export function breakdown(rows, kind) {
-  return categories.filter((category) => category.kind === kind)
+export function breakdown(rows, kind, available = categories) {
+  return available.filter((category) => category.kind === kind)
     .map((category) => ({ ...category, total: sum(rows.filter((row) => row.category_id === category.id)) }))
     .filter(({ total }) => total > 0n)
     .sort((a, b) => Number(b.total - a.total))
 }
 
-export function csvFor(rows) {
+export function csvFor(rows, available = categories) {
   const cell = (value) => `"${String(value).replaceAll('"', '""')}"`
   const sheetText = (value) => /^[\t\r\n]|^[\u0000-\u0020]*[=+\-@＝＋－＠]/u.test(value) ? `'${value}` : value
   return '\uFEFFdate,type,amount,currency,category,note\r\n' + rows.map((row) => [
-    row.occurred_on, row.kind, amountText(row.amount_minor, false), 'THB', categoryOf(row.category_id)?.label ?? row.category_id,
+    row.occurred_on, row.kind, amountText(row.amount_minor, false), 'THB', sheetText(categoryOf(row.category_id, available)?.label ?? row.category_id),
     sheetText(row.note),
   ].map(cell).join(',')).join('\r\n') + '\r\n'
 }
@@ -103,7 +113,7 @@ function sample(month) {
     expected_on: `${month}-${pad(day)}`, note: '', position,
   }))
   transactions.find((row) => row.occurred_on === `${month}-02`).planned_expense_id = planned[0].id
-  return { transactions, planned }
+  return { transactions, planned, categories: categories.map(({ id, kind, label, sort_order }) => ({ id, kind, label, sort_order })) }
 }
 
 export function demoLedger(month) {
@@ -112,7 +122,7 @@ export function demoLedger(month) {
   let data = seed
   try {
     const saved = JSON.parse(localStorage.getItem(key))
-    if (saved?.month === month) data = saved.data
+    if (saved?.month === month) data = { ...saved.data, categories: saved.data.categories ?? seed.categories }
   } catch { /* Demo remains usable when storage is unavailable. */ }
   const persist = () => {
     try { localStorage.setItem(key, JSON.stringify({ month, data })) } catch { /* In-memory preview. */ }
@@ -120,6 +130,17 @@ export function demoLedger(month) {
   return {
     load: async () => structuredClone(data),
     async save(table, row, editing) {
+      if (table === 'ledger_categories') {
+        const current = categoryOf(row.id, data.categories)
+        const kind = current?.kind ?? row.kind
+        if (data.categories.some((item) => item.id !== row.id && item.kind === kind && item.label.toLowerCase() === row.label.toLowerCase())) {
+          throw Object.assign(new Error('Duplicate category'), { code: '23505' })
+        }
+        if (current && editing) current.label = row.label
+        else if (!current) data.categories.push({ ...row, sort_order: 100 })
+        persist()
+        return
+      }
       const collection = table === 'transactions' ? data.transactions : data.planned
       const existing = collection.find((item) => item.id === row.id)
       if (existing && editing) {
@@ -131,6 +152,17 @@ export function demoLedger(month) {
     async remove(table, id) {
       const key = table === 'transactions' ? 'transactions' : 'planned'
       data[key] = data[key].filter((row) => row.id !== id)
+      persist()
+    },
+    async deleteCategory(id, replacement) {
+      const category = categoryOf(id, data.categories)
+      if (!category) return
+      const references = [...data.transactions, ...data.planned].filter((row) => row.category_id === id)
+      if (references.length && (!replacement || replacement === id || categoryOf(replacement, data.categories)?.kind !== category.kind)) {
+        throw Object.assign(new Error('Replacement category required'), { code: '23503' })
+      }
+      for (const row of references) row.category_id = replacement
+      data.categories = data.categories.filter((item) => item.id !== id)
       persist()
     },
     async pay(card, date) {

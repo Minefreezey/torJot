@@ -1,18 +1,40 @@
-import { amountText, breakdown, cashFlow, categories, categoryOf, displayDate, displayMonth, money, monthName, pad, sum } from './ledger.js'
+import { amountText, breakdown, cashFlow, categoryOf, displayDate, displayMonth, money, monthName, pad, sum } from './ledger.js'
 
 export const esc = (value = '') => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character])
 export const icon = (name, size = 20) => `<i data-lucide="${name.replace(/[A-Z]/g, (letter, index) => `${index ? '-' : ''}${letter.toLowerCase()}`)}" width="${size}" height="${size}" aria-hidden="true"></i>`
 export const action = (text, operation, { symbol, style = 'secondary', attrs = '' } = {}) =>
   `<button type="button" class="button ${style}" data-action="${operation}" ${attrs}>${symbol ? icon(symbol, 17) : ''}${esc(text)}</button>`
-const option = (value, text, current) => `<option value="${esc(value)}" ${current === value ? 'selected' : ''}>${esc(text)}</option>`
-export const categoryOptions = (kind, current) => categories.filter((item) => !kind || item.kind === kind)
-  .map(({ id, label }) => option(id, label, current)).join('')
+export function choices(label, name, options, current, { attribute = '', compact = false, required = false } = {}) {
+  return `<fieldset class="choices ${compact ? 'choices-compact' : ''}">
+    <legend class="${compact ? 'sr-only' : ''}">${esc(label)}</legend>
+    <div class="choice-list">${options.map(([value, text, category]) => `<label class="choice">
+      <input type="radio" name="${name}" value="${esc(value)}" ${attribute} ${current === value ? 'checked' : ''} ${required ? 'required' : ''}>
+      <span>${category ? `<i style="--category:${category.color}" aria-hidden="true"></i>` : ''}${esc(text)}</span>
+    </label>`).join('')}</div>
+    ${options.length ? '' : '<p class="choice-empty">No categories available. Add one in Categories.</p>'}
+  </fieldset>`
+}
+export function categoryOptions(available, kind = '', exclude = '') {
+  const entries = available.filter((item) => item.id !== exclude && (!kind || item.kind === kind))
+  const counts = new Map()
+  for (const item of entries) {
+    const name = item.label.toLowerCase()
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  return entries.map((item) => {
+    const type = item.kind === 'income' ? 'Income' : 'Expense'
+    const label = counts.get(item.label.toLowerCase()) > 1 ? `${item.label} · ${type}` : item.label
+    return [item.id, label, item]
+  })
+}
+const periods = (label, name, values, current) => choices(label, name, values, current, { attribute: `data-control="${name}"`, compact: true })
+export const typeChoices = [['expense', 'Expense'], ['income', 'Income']]
 const categoryIcon = (category) => `<span class="category-icon" style="--category:${category.color}">${icon(category.icon, 17)}</span>`
 const empty = (text, name = 'Inbox') => `<div class="empty">${icon(name, 24)}<p>${esc(text)}</p></div>`
 
 const nav = [
   ['overview', 'Overview', 'LayoutDashboard'], ['planner', 'Monthly plan', 'CalendarDays'],
-  ['history', 'Transactions', 'List'],
+  ['history', 'Transactions', 'List'], ['categories', 'Categories', 'Tags'],
 ]
 const navButtons = (page) => nav.map(([id, label, symbol]) => `<button type="button" data-action="navigate" data-page="${id}" class="nav-item ${id === page ? 'active' : ''}" ${id === page ? 'aria-current="page"' : ''}>${icon(symbol, 19)}<span>${label}</span></button>`).join('')
 const brand = () => `<div class="brand"><span class="brand-mark">${icon('Wallet', 22)}</span><span>TorJot</span></div>`
@@ -22,6 +44,7 @@ export function shell(state, content) {
     overview: ['Overview', 'Track your income, spending, and cash flow in one place.'],
     planner: ['Monthly plan', 'Organize upcoming expenses and tick them off when paid.'],
     history: ['Transactions', 'Review your recorded income and expenses.'],
+    categories: ['Categories', 'Manage the categories used in your ledger and monthly plan.'],
   }[state.page]
   return `<div class="shell">
     <aside class="sidebar" aria-label="Sidebar">
@@ -33,7 +56,9 @@ export function shell(state, content) {
       <header class="mobile-header">${brand()}${state.demo ? '<span class="demo-label">Demo data</span>' : `<button class="icon-button" data-action="sign-out" aria-label="Sign out" title="Sign out">${icon('LogOut', 20)}</button>`}</header>
       <main class="workspace" id="workspace">
         <header class="page-heading"><div><h1 tabindex="-1">${heading[0]}</h1><p>${heading[1]}</p></div>
-        ${state.page === 'planner' ? action('Add planned expense', 'new-plan', { symbol: 'Plus', style: 'primary' }) : action('Add transaction', 'new-transaction', { symbol: 'Plus', style: 'primary' })}</header>
+        ${state.page === 'planner' ? action('Add planned expense', 'new-plan', { symbol: 'Plus', style: 'primary' })
+          : state.page === 'categories' ? action('Add category', 'new-category', { symbol: 'Plus', style: 'primary' })
+            : action('Add transaction', 'new-transaction', { symbol: 'Plus', style: 'primary' })}</header>
         ${state.loadError ? `<div class="inline-alert" role="alert"><span>${esc(state.loadError)}</span>${action('Retry', 'reload')}</div>` : ''}
         ${content}
       </main>
@@ -81,7 +106,7 @@ function flowChart(state) {
   const mode = state.chartMode
   const period = mode === 'years' ? 'All years' : mode === 'months' ? state.month.slice(0, 4) : displayMonth(state.month)
   return `<section class="panel chart-panel" aria-labelledby="flow-title">
-    <div class="panel-heading"><div><h2 id="flow-title">Cash flow</h2><p>${period}</p></div><label class="compact-select"><span class="sr-only">Cash flow grouping</span><select data-control="chartMode">${option('weeks', 'By week', mode)}${option('months', 'By month', mode)}${option('years', 'By year', mode)}</select></label></div>
+    <div class="panel-heading chart-heading"><div><h2 id="flow-title">Cash flow</h2><p>${period}</p></div>${periods('Cash flow grouping', 'chartMode', [['weeks', 'Week'], ['months', 'Month'], ['years', 'Year']], mode)}</div>
     <div class="legend"><span><i class="income-swatch"></i>Income</span><span><i class="expense-swatch"></i>Expenses</span></div>
     <div class="chart-scroll"><div class="chart ${data.length > 6 ? 'dense' : ''}" style="--groups:${data.length}" aria-hidden="true">
       <div class="axis">${[4, 3, 2, 1, 0].map((value) => `<span>${shorthand(value * step)}</span>`).join('')}</div>
@@ -92,7 +117,7 @@ function flowChart(state) {
 }
 
 function categoryChart(rows, state) {
-  const data = breakdown(rows, state.categoryKind)
+  const data = breakdown(rows, state.categoryKind, state.categories)
   const total = data.reduce((value, item) => value + item.total, 0n)
   let previous = 0
   const stops = data.map(({ total: amount, color }) => {
@@ -100,7 +125,7 @@ function categoryChart(rows, state) {
     previous += Number(amount) * 100 / Number(total)
     return `${color} ${start}% ${previous}%`
   })
-  return `<section class="panel categories-panel" aria-labelledby="category-title"><div class="panel-heading"><div><h2 id="category-title">By category</h2><p>${state.period === 'year' ? state.month.slice(0, 4) : displayMonth(state.month)}</p></div><label class="compact-select"><span class="sr-only">Category transaction type</span><select data-control="categoryKind">${option('expense', 'Expenses', state.categoryKind)}${option('income', 'Income', state.categoryKind)}</select></label></div>
+  return `<section class="panel categories-panel" aria-labelledby="category-title"><div class="panel-heading chart-heading"><div><h2 id="category-title">By category</h2><p>${state.period === 'year' ? state.month.slice(0, 4) : displayMonth(state.month)}</p></div>${periods('Category transaction type', 'categoryKind', [['expense', 'Expenses'], ['income', 'Income']], state.categoryKind)}</div>
     ${data.length ? `<div class="donut" aria-hidden="true" style="--segments:${stops.length === 1 ? `${data[0].color} 0% 100%` : stops.join(',')}"><div><span>${state.categoryKind === 'expense' ? 'Total expenses' : 'Total income'}</span><strong>${money(total)}</strong></div></div><ul class="category-breakdown">${data.map(({ label, color, total: amount }) => `<li><i style="--category:${color}"></i><span>${esc(label)}</span><strong>${money(amount)}</strong></li>`).join('')}</ul>` : empty('No transactions for this period.', 'ChartPie')}
   </section>`
 }
@@ -109,26 +134,28 @@ export function sortedTransactions(rows) {
   return [...rows].sort((a, b) => b.occurred_on.localeCompare(a.occurred_on) || (b.created_at ?? '').localeCompare(a.created_at ?? '') || b.id.localeCompare(a.id))
 }
 
-function transactionRows(rows, editable) {
+function transactionRows(rows, available, grouped = false) {
   if (!rows.length) return empty('No transactions to show.', 'List')
-  return `<div class="transactions"><div class="transaction-columns" aria-hidden="true"><span>Transaction</span><span>Date</span><span>Type</span><span>Amount</span>${editable ? '<span></span>' : ''}</div><ul class="transaction-list">${rows.map((row) => {
-    const category = categoryOf(row.category_id)
+  return `<ul class="transaction-list">${rows.map((row) => {
+    const category = categoryOf(row.category_id, available) ?? { label: 'Category unavailable', icon: 'Tags', color: '#77839e' }
     const name = row.note.split(/\r?\n/, 1)[0].trim() || category.label
-    return `<li class="transaction-row ${editable ? 'editable' : ''}"><div class="transaction-name">${categoryIcon(category)}<div><strong>${esc(name)}</strong><span>${esc(category.label)}<span class="mobile-date"> · ${displayDate(row.occurred_on)}</span></span></div></div><time class="transaction-date" datetime="${row.occurred_on}">${displayDate(row.occurred_on)}</time><span class="transaction-type ${row.kind}">${row.kind === 'income' ? 'Income' : 'Expense'}</span><strong class="transaction-amount ${row.kind}">${row.kind === 'income' ? '+' : '−'}${money(row.amount_minor)}</strong>${editable ? `<button type="button" class="icon-button row-edit" data-action="edit-transaction" data-id="${row.id}" aria-label="Edit ${esc(name)}">${icon('Pencil', 16)}</button>` : ''}</li>`
-  }).join('')}</ul></div>`
+    const date = displayDate(row.occurred_on)
+    return `<li class="transaction-row ${grouped ? 'editable' : ''}"><div class="transaction-name">${categoryIcon(category)}<div><strong>${esc(name)}</strong><span>${esc(category.label)}${grouped ? '' : `<span class="mobile-date"> · ${date}</span>`}</span></div></div>
+      ${grouped ? '' : `<time class="transaction-date" datetime="${row.occurred_on}">${date}</time>`}<span class="transaction-type ${row.kind}">${row.kind === 'income' ? 'Income' : 'Expense'}</span><strong class="transaction-amount ${row.kind}">${row.kind === 'income' ? '+' : '−'}${money(row.amount_minor)}</strong>${grouped ? `<button type="button" class="icon-button row-edit" data-action="edit-transaction" data-id="${row.id}" aria-label="Edit ${esc(name)}">${icon('Pencil', 16)}</button>` : ''}</li>`
+  }).join('')}</ul>`
 }
 
 export function overview(state) {
   const key = state.period === 'year' ? state.month.slice(0, 4) : state.month
   const rows = sortedTransactions(state.transactions.filter((row) => row.occurred_on.startsWith(key)))
   const totals = cashFlow(rows)
-  return `<div class="period-tools">${picker(state.month, 'month', state.today, false)}<label class="compact-select"><span class="sr-only">Summary period</span><select data-control="period">${option('month', 'Monthly summary', state.period)}${option('year', 'Yearly summary', state.period)}</select></label></div>
+  return `<div class="period-tools">${picker(state.month, 'month', state.today, false)}${periods('Summary period', 'period', [['month', 'Monthly'], ['year', 'Yearly']], state.period)}</div>
     <section class="metrics" aria-label="Period totals">
       ${metric('Net cash flow', totals.net, 'Wallet', 'net', 'Income minus expenses')}
       ${metric('Total income', totals.income, 'ArrowDownLeft', 'incoming', `${rows.filter((row) => row.kind === 'income').length} income entries`)}
       ${metric('Total expenses', totals.expense, 'ArrowUpRight', 'outgoing', `${rows.filter((row) => row.kind === 'expense').length} expense entries`)}
     </section><div class="analytics">${flowChart(state)}${categoryChart(rows, state)}</div>
-    <section class="panel recent"><div class="panel-heading"><div><h2>Recent transactions</h2></div>${action('View all', 'navigate', { attrs: 'data-page="history"', style: 'quiet' })}</div>${transactionRows(rows.slice(0, 5), false)}</section>`
+    <section class="panel recent"><div class="panel-heading"><div><h2>Recent transactions</h2></div>${action('View all', 'navigate', { attrs: 'data-page="history"', style: 'quiet' })}</div><div class="transactions">${transactionRows(rows.slice(0, 5), state.categories)}</div></section>`
 }
 
 export function filteredTransactions(state) {
@@ -139,11 +166,48 @@ export function filteredTransactions(state) {
 
 export function history(state) {
   const rows = filteredTransactions(state)
+  const days = new Map()
+  for (const row of rows) {
+    if (!days.has(row.occurred_on)) days.set(row.occurred_on, [])
+    days.get(row.occurred_on).push(row)
+  }
   return `<section class="panel history-panel"><div class="panel-heading"><div><h2>Transaction history</h2><p>${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}</p></div>${action('Export CSV', 'export-menu', { symbol: 'Download' })}</div>
-    <div class="filters"><label>From<input type="date" data-filter="from" value="${esc(state.filters.from)}"></label><label>To<input type="date" data-filter="to" value="${esc(state.filters.to)}" min="${esc(state.filters.from)}"></label>
-    <label>Type<select data-filter="kind">${option('', 'All types', state.filters.kind)}${option('expense', 'Expenses', state.filters.kind)}${option('income', 'Income', state.filters.kind)}</select></label>
-    <label>Category<select data-filter="category">${option('', 'All categories', state.filters.category)}${categoryOptions(state.filters.kind, state.filters.category)}</select></label>
-    ${action('Clear filters', 'clear-filters', { style: 'quiet' })}</div>${transactionRows(rows, true)}</section>`
+    <div class="filters"><div class="date-filters"><label>From<input type="date" data-filter="from" value="${esc(state.filters.from)}"></label><label>To<input type="date" data-filter="to" value="${esc(state.filters.to)}" min="${esc(state.filters.from)}"></label></div>
+    ${choices('Type', 'filter-kind', [['', 'All types'], ...typeChoices], state.filters.kind, { attribute: 'data-filter="kind"' })}
+    ${choices('Category', 'filter-category', [['', 'All categories'], ...categoryOptions(state.categories, state.filters.kind)], state.filters.category, { attribute: 'data-filter="category"' })}
+    ${action('Clear filters', 'clear-filters', { style: 'quiet' })}</div>
+    <div class="daily-history">${[...days].map(([date, entries]) => {
+      const totals = cashFlow(entries)
+      return `<section class="transaction-day" aria-labelledby="day-${date}">
+        <header class="day-heading"><h3 id="day-${date}"><time datetime="${date}">${displayDate(date)}</time></h3>
+          <dl class="day-totals"><div><dt>Income</dt><dd>${money(totals.income)}</dd></div><div><dt>Expenses</dt><dd>${money(totals.expense)}</dd></div><div><dt>Net</dt><dd>${money(totals.net)}</dd></div></dl>
+        </header>${transactionRows(entries, state.categories, true)}</section>`
+    }).join('') || empty('No transactions to show.', 'List')}</div></section>`
+}
+
+export function manageCategories(state) {
+  const usage = new Map()
+  for (const row of [...state.transactions, ...state.planned]) usage.set(row.category_id, (usage.get(row.category_id) ?? 0) + 1)
+  return `<div class="category-grid">${typeChoices.map(([kind, label]) => {
+    const entries = state.categories.filter((category) => category.kind === kind)
+    return `<section class="panel category-manager" aria-labelledby="category-kind-${kind}"><h2 id="category-kind-${kind}">${label} categories</h2>
+      ${entries.length ? `<ul class="category-list">${entries.map((category) => {
+        const count = usage.get(category.id) ?? 0
+        return `<li>${categoryIcon(category)}<div><strong>${esc(category.label)}</strong><small>${count ? `${count} ${count === 1 ? 'entry' : 'entries'}` : 'Unused'}</small></div>
+          <button type="button" class="icon-button" data-action="edit-category" data-id="${category.id}" aria-label="Edit ${esc(category.label)}">${icon('Pencil', 17)}</button></li>`
+      }).join('')}</ul>` : empty('No categories of this type yet.', 'Tags')}</section>`
+  }).join('')}</div>`
+}
+
+export function categoryEditor(category) {
+  const id = category?.id ?? crypto.randomUUID()
+  return `<form data-form="category" data-id="${id}" data-editing="${Boolean(category)}" class="form-stack">
+    ${category ? `<p>${category.kind === 'expense' ? 'Expense' : 'Income'} category</p>` : choices('Type', 'kind', typeChoices, 'expense')}
+    <label>Name<input name="label" maxlength="48" value="${esc(category?.label)}" placeholder="e.g. Pet care" required></label>
+    <p class="form-error" role="alert" hidden></p><div class="dialog-actions">
+      ${category ? action('Delete category', 'delete-category', { style: 'danger', attrs: `data-id="${id}"` }) : ''}
+      <button class="button primary" type="submit">${category ? 'Save changes' : 'Add category'}</button>
+    </div></form>`
 }
 
 export const paidMap = (state) => new Map(state.transactions.filter((row) => row.planned_expense_id).map((row) => [row.planned_expense_id, row]))
@@ -163,16 +227,17 @@ function planCard(card, paid, pendingDate) {
 export function planner(state) {
   const paid = paidMap(state)
   const cards = state.planned.filter((card) => card.plan_month === `${state.planMonth}-01`)
+  const expenseCategories = state.categories.filter((category) => category.kind === 'expense')
   const paidCount = cards.filter((card) => paid.has(card.id)).length
   return `<div class="period-tools">${picker(state.planMonth, 'planMonth', state.today)}</div>
     <section class="metrics planner-metrics" aria-label="Monthly plan totals">${metric('Total planned', sum(cards), 'CalendarDays', 'net', `${cards.length} ${cards.length === 1 ? 'expense' : 'expenses'} planned`)}${metric('Remaining estimate', sum(cards.filter((card) => !paid.has(card.id))), 'Wallet', 'outgoing', `${cards.length - paidCount} pending`)}${metric('Paid card estimates', sum(cards.filter((card) => paid.has(card.id))), 'CircleCheck', 'incoming', `${paidCount} marked as paid`)}</section>
-    <div class="folder-grid">${categories.filter((category) => category.kind === 'expense').map((category) => {
+    <div class="folder-grid">${expenseCategories.map((category) => {
       const folder = orderedCards(state, category.id)
       const ordered = [...folder.filter((card) => !paid.has(card.id)), ...folder.filter((card) => paid.has(card.id))]
       const collapsed = state.closedFolders.has(category.id)
       return `<section class="folder panel" data-folder="${category.id}"><div class="folder-heading"><button type="button" class="folder-toggle" data-action="toggle-folder" data-id="${category.id}" aria-expanded="${!collapsed}" aria-controls="folder-${category.id}">${categoryIcon(category)}<span><strong>${esc(category.label)}</strong><small>${money(sum(folder))} planned</small></span>${icon(collapsed ? 'ChevronDown' : 'ChevronUp', 16)}</button><button type="button" class="icon-button" data-action="new-plan" data-id="${category.id}" aria-label="Add planned expense to ${esc(category.label)}">${icon('Plus', 19)}</button></div>
       <div id="folder-${category.id}" ${collapsed ? 'hidden' : ''}><ul class="plan-list">${ordered.map((card) => planCard(card, paid.get(card.id), state.paymentDates.get(card.id))).join('')}</ul>${ordered.length ? '' : '<p class="folder-empty">Drop an expense here or add a card.</p>'}</div></section>`
-    }).join('')}</div>`
+    }).join('')}</div>${expenseCategories.length ? '' : `<section class="panel">${empty('Add an expense category to start planning.', 'Tags')}${action('Open Categories', 'navigate', { attrs: 'data-page="categories"' })}</section>`}`
 }
 
 export function authScreen(mode, message = '') {
@@ -194,9 +259,9 @@ export function editor(type, row, state, category) {
   const id = row?.id ?? crypto.randomUUID()
   const categoryId = row?.category_id ?? category ?? ''
   return `<form data-form="${type}" data-id="${id}" data-editing="${Boolean(row)}" class="form-stack">
-    ${plan ? `<label>Title<input name="title" maxlength="100" value="${esc(row?.title)}" placeholder="Electricity" required></label>` : `<label>Type<select name="kind" data-control="editor-kind">${option('expense', 'Expense', kind)}${option('income', 'Income', kind)}</select></label>`}
+    ${plan ? `<label>Title<input name="title" maxlength="100" value="${esc(row?.title)}" placeholder="Electricity" required></label>` : choices('Type', 'kind', typeChoices, kind, { attribute: 'data-control="editor-kind"' })}
     <label>${plan ? 'Estimated amount (THB)' : 'Amount (THB)'}<input name="amount" inputmode="decimal" value="${row ? amountText(row.amount_minor, false) : ''}" placeholder="0.00" required></label>
-    <label>Category<select name="category" required>${option('', 'Select a category', categoryId)}${categoryOptions(kind, categoryId)}</select></label>
+    <div data-editor-categories>${choices('Category', 'category', categoryOptions(state.categories, kind), categoryId, { required: true })}</div>
     <label>Note <span class="optional">optional</span><textarea name="note" maxlength="${plan ? 1000 : 1101}" rows="3">${esc(row?.note)}</textarea></label>
     <label>${plan ? 'Expected date <span class="optional">optional</span>' : 'Transaction date'}<input name="date" type="date" value="${esc(plan ? row?.expected_on : row?.occurred_on ?? state.today)}" ${plan ? `min="${state.planMonth}-01" max="${state.monthEnd}"` : `required max="${state.today}"`}></label>
     <p class="form-error" role="alert" hidden></p><div class="dialog-actions">${row ? action('Delete', 'confirm-delete', { style: 'danger', attrs: `data-id="${id}" data-table="${plan ? 'planned_expenses' : 'transactions'}"` }) : ''}<button class="button primary" type="submit">${row ? 'Save changes' : plan ? 'Add expense card' : 'Save transaction'}</button></div></form>`
