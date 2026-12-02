@@ -126,7 +126,7 @@ async function mutate(operation, message, { form, close = false, checkbox } = {}
   busy = true
   const owner = accountId
   const submit = form?.querySelector('button[type="submit"]')
-  const checkboxFocused = checkbox && document.activeElement === checkbox
+  const focusCard = form?.dataset.returnCard || (checkbox && document.activeElement === checkbox ? checkbox.dataset.id : '')
   if (submit) submit.disabled = true
   if (checkbox) checkbox.disabled = true
   try {
@@ -136,7 +136,7 @@ async function mutate(operation, message, { form, close = false, checkbox } = {}
     await refresh()
     if (owner !== accountId) return
     render()
-    if (checkboxFocused && state.page === 'planner') app.querySelector(`[data-card="${checkbox.dataset.id}"] button`)?.focus({ preventScroll: true })
+    if (focusCard && state.page === 'planner') app.querySelector(`[data-card="${focusCard}"] [data-control="pay"]`)?.focus({ preventScroll: true })
     notify(state.loadError ? `${message} Refresh the ledger to see the change.` : message)
   } catch (error) {
     if (owner !== accountId) return
@@ -195,13 +195,35 @@ function collapseTransactionCategories(radio) {
   amount.select()
 }
 
-async function markPaid(checkbox) {
-  checkbox.checked = false
+function togglePayment(checkbox) {
   const id = checkbox.dataset.id
   const card = findCard(id)
-  if (card && !paidMap(state).has(id)) {
-    await mutate(() => ledger.pay(card, state.paymentDates.get(id) ?? localDate()), 'Expense recorded.', { checkbox })
+  const payment = paidMap(state).get(id)
+  checkbox.checked = Boolean(payment)
+  if (!card || busy) return
+  if (payment) {
+    confirmDelete(payment.id, 'transactions', {
+      title: 'Mark as unpaid?',
+      description: `This removes the recorded expense for ${card.title} from your transaction history and returns the card to Pending.`,
+      submitLabel: 'Mark as unpaid',
+      returnCard: id,
+    })
+    return
   }
+  void mutate(() => ledger.pay(card, state.paymentDates.get(id) ?? localDate()), 'Expense recorded.', { checkbox })
+}
+
+function confirmDelete(id, table, {
+  title = table === 'transactions' ? 'Delete transaction?' : 'Delete planned expense?',
+  description = table === 'transactions' && findTransaction(id)?.planned_expense_id
+    ? 'Deleting this expense will also return its card to Pending.' : 'This entry will be removed from your ledger.',
+  submitLabel = 'Delete',
+  returnCard = '',
+} = {}) {
+  showModal(title, `<form data-form="delete" data-id="${id}" data-table="${table}" data-return-card="${returnCard}" class="form-stack">
+    <p>${esc(description)}</p><p class="form-error" role="alert" hidden></p>
+    <div class="dialog-actions">${action('Cancel', 'close-modal')}<button type="submit" class="button danger">${esc(submitLabel)}</button></div>
+  </form>`)
 }
 
 const formOptions = (category, before) => {
@@ -315,7 +337,7 @@ const handlers = {
       <p class="form-error" role="alert" hidden></p><div class="dialog-actions"><button type="submit" class="button primary">Move card</button></div></form>`)
   },
   'confirm-delete'({ id, table }) {
-    showModal(table === 'transactions' ? 'Delete transaction?' : 'Delete planned expense?', `<form data-form="delete" data-id="${id}" data-table="${table}" class="form-stack"><p>${table === 'transactions' && findTransaction(id)?.planned_expense_id ? 'Deleting this expense will also return its card to Pending.' : 'This entry will be removed from your ledger.'}</p><p class="form-error" role="alert" hidden></p><div class="dialog-actions">${action('Cancel', 'close-modal')}<button type="submit" class="button danger">Delete</button></div></form>`)
+    confirmDelete(id, table)
   },
   'close-modal': closeModal,
   'clear-filters'() { state.filters = emptyFilters(); render() },
@@ -392,7 +414,7 @@ document.addEventListener('keydown', (event) => {
   showTransactionCalendar(event.target.closest('[data-transaction-date]'), date.slice(0, 7), date)
 })
 
-document.addEventListener('change', async (event) => {
+document.addEventListener('change', (event) => {
   const element = event.target
   const { control, filter } = element.dataset
   if (filter) {
@@ -401,7 +423,7 @@ document.addEventListener('change', async (event) => {
     render()
     app.querySelector(`[data-filter="${filter}"]:is(:checked, select)`)?.focus()
   } else if (control === 'pay') {
-    await markPaid(element)
+    togglePayment(element)
   } else if (control === 'editor-kind') {
     const options = element.form.querySelector('[data-editor-categories]')
     element.form.querySelector('[data-action="open-transaction-categories"]').hidden = true
@@ -479,7 +501,8 @@ document.addEventListener('submit', async (event) => {
     return
   }
   if (type === 'delete') {
-    await mutate(() => ledger.remove(table, id), 'Entry deleted.', { form, close: true })
+    const message = form.dataset.returnCard ? 'Card marked as unpaid.' : 'Entry deleted.'
+    await mutate(() => ledger.remove(table, id), message, { form, close: true })
     return
   }
   if (type === 'delete-category') {
@@ -513,6 +536,37 @@ document.addEventListener('submit', async (event) => {
 
 let drag
 let touchPayment
+
+app.addEventListener('touchstart', (event) => {
+  const checkbox = event.target.closest('[data-control="pay"]:not(:disabled)')
+  const touch = event.touches[0]
+  touchPayment = checkbox && event.touches.length === 1
+    ? { checkbox, id: touch.identifier, x: touch.clientX, y: touch.clientY, time: event.timeStamp }
+    : null
+}, { passive: true })
+
+app.addEventListener('touchmove', (event) => {
+  if (!touchPayment) return
+  const touch = event.touches[0]
+  if (Math.hypot(touch.clientX - touchPayment.x, touch.clientY - touchPayment.y) > 8) touchPayment = null
+}, { passive: true })
+
+app.addEventListener('touchend', (event) => {
+  const tap = touchPayment
+  touchPayment = null
+  if (!tap || !event.cancelable) return
+  const touch = event.changedTouches[0]
+  if (touch?.identifier !== tap.id || document.elementFromPoint(touch.clientX, touch.clientY) !== tap.checkbox) return
+  // Suppress the browser's follow-up click before a paid card can move under the tap.
+  event.preventDefault()
+  if (Math.hypot(touch.clientX - tap.x, touch.clientY - tap.y) <= 8 && event.timeStamp - tap.time < 650) {
+    tap.checkbox.focus({ preventScroll: true })
+    togglePayment(tap.checkbox)
+  }
+}, { passive: false })
+
+app.addEventListener('touchcancel', () => { touchPayment = null }, { passive: true })
+
 function locateDrop(x, y) {
   const area = document.elementFromPoint(x, y)
   const folder = area?.closest('[data-folder]')
@@ -539,11 +593,6 @@ function scrollDuringDrag() {
 }
 
 app.addEventListener('pointerdown', (event) => {
-  const checkbox = event.target.closest('[data-control="pay"]:not(:disabled)')
-  if (checkbox && event.isPrimary && event.pointerType === 'touch') {
-    touchPayment = { checkbox, id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp }
-    return
-  }
   const handle = event.target.closest('[data-drag]')
   if (!handle || !event.isPrimary || event.button !== 0 || busy) return
   const card = findCard(handle.dataset.drag)
@@ -553,7 +602,6 @@ app.addEventListener('pointerdown', (event) => {
 })
 
 app.addEventListener('pointermove', (event) => {
-  if (touchPayment?.id === event.pointerId && Math.hypot(event.clientX - touchPayment.x, event.clientY - touchPayment.y) > 8) touchPayment = null
   if (drag?.id !== event.pointerId) return
   drag.x = event.clientX
   drag.y = event.clientY
@@ -575,15 +623,6 @@ app.addEventListener('pointermove', (event) => {
 })
 
 function finishPointer(event) {
-  if (touchPayment?.id === event.pointerId) {
-    const { checkbox, time } = touchPayment
-    touchPayment = null
-    const hit = document.elementFromPoint(event.clientX, event.clientY)
-    if (event.type === 'pointerup' && checkbox === hit && event.timeStamp - time < 650) {
-      // Touch browsers can suppress the synthesized click after a drag or scroll.
-      void markPaid(checkbox)
-    }
-  }
   if (drag?.id !== event.pointerId) return
   const current = drag
   drag = null

@@ -239,7 +239,8 @@ export const orderedCards = (state, category) => state.planned.filter((card) => 
   .sort((a, b) => Number(a.position) - Number(b.position) || a.id.localeCompare(b.id))
 
 function planCard(card, paid, pendingDate) {
-  const mark = `<label class="paid-check" title="${paid ? 'Paid' : 'Mark as paid'}"><input type="checkbox" data-control="pay" data-id="${card.id}" aria-label="Mark ${esc(card.title)} as paid" ${paid ? 'checked disabled' : ''}><span aria-hidden="true">${icon('Check', 14)}</span></label>`
+  const status = paid ? 'unpaid' : 'paid'
+  const mark = `<label class="paid-check" title="Mark as ${status}"><input type="checkbox" data-control="pay" data-id="${card.id}" aria-label="Mark ${esc(card.title)} as ${status}" ${paid ? 'checked' : ''}><span aria-hidden="true">${icon('Check', 14)}</span></label>`
   const date = paid ? `Paid ${displayDate(paid.occurred_on)}` : pendingDate ? `Payment ${displayDate(pendingDate)}` : card.expected_on ? `Expected ${displayDate(card.expected_on)}` : 'No expected date'
   return `<li class="plan-card ${paid ? 'paid-card' : ''}" data-card="${card.id}" ${paid ? '' : `data-before="${card.id}"`}>
     ${mark}<div class="planned-name"><strong>${esc(card.title)}</strong><small>${date}</small></div><strong class="plan-amount">${money(card.amount_minor)}</strong>
