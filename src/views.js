@@ -283,7 +283,10 @@ export function planner(state) {
       const ordered = [...folder.filter((card) => !paid.has(card.id)), ...folder.filter((card) => paid.has(card.id))]
       const collapsed = state.closedFolders.has(category.id)
       return `<section class="folder panel" data-folder="${category.id}"><div class="folder-heading"><button type="button" class="folder-toggle" data-action="toggle-folder" data-id="${category.id}" aria-expanded="${!collapsed}" aria-controls="folder-${category.id}">${categoryIcon(category)}<span><strong>${esc(category.label)}</strong><small>${money(sum(folder))} planned</small></span>${icon(collapsed ? 'ChevronDown' : 'ChevronUp', 16)}</button><button type="button" class="icon-button" data-action="new-plan" data-id="${category.id}" aria-label="Add planned expense to ${esc(category.label)}">${icon('Plus', 19)}</button></div>
-      <div id="folder-${category.id}" ${collapsed ? 'hidden' : ''}><ul class="plan-list">${ordered.map((card) => planCard(card, paid.get(card.id), state.paymentDates.get(card.id))).join('')}</ul>${ordered.length ? '' : '<p class="folder-empty">Drop an expense here or add a card.</p>'}</div></section>`
+      <div id="folder-${category.id}" ${collapsed ? 'hidden' : ''}>
+        ${ordered.length ? `<ul class="plan-list">${ordered.map((card) => planCard(card, paid.get(card.id), state.paymentDates.get(card.id))).join('')}</ul>`
+          : `<button type="button" class="folder-empty" data-action="new-plan" data-id="${category.id}">Drop an expense here or add a card<span class="sr-only"> to ${esc(category.label)}</span></button>`}
+      </div></section>`
     }).join('')}</div>${expenseCategories.length ? '' : `<section class="panel">${empty('Add an expense category to start planning.', 'Tags')}${action('Open Categories', 'navigate', { attrs: 'data-page="categories"' })}</section>`}`
 }
 

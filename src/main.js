@@ -210,7 +210,23 @@ function togglePayment(checkbox) {
     })
     return
   }
+  if (!card.expected_on) {
+    showPaymentDate(card, true)
+    return
+  }
   void mutate(() => ledger.pay(card, state.paymentDates.get(id) ?? localDate()), 'Expense recorded.', { checkbox })
+}
+
+function showPaymentDate(card, record = false) {
+  const today = localDate()
+  const date = state.paymentDates.get(card.id) ?? today
+  showModal('Payment date', `<form data-form="${record ? 'record-payment' : 'payment-date'}" data-id="${card.id}" data-return-card="${record ? card.id : ''}" class="form-stack">
+    ${record ? `<p>Choose the payment date for ${esc(card.title)}.</p>` : ''}
+    <label>Payment date<input name="date" type="date" value="${date}" max="${today}" required></label>
+    ${record ? '' : '<p>Tick the card when you’re ready to record this payment.</p>'}
+    <p class="form-error" role="alert" hidden></p>
+    <div class="dialog-actions">${action('Cancel', 'close-modal')}<button type="submit" class="button primary">${record ? 'Record payment' : 'Use this date'}</button></div>
+  </form>`)
 }
 
 function confirmDelete(id, table, {
@@ -325,8 +341,7 @@ const handlers = {
   },
   'payment-date'({ id }) {
     const card = findCard(id)
-    if (!card) return
-    showModal('Payment date', `<form data-form="payment-date" data-id="${id}" class="form-stack"><label>Payment date<input name="date" type="date" value="${state.paymentDates.get(id) ?? localDate()}" max="${localDate()}" required></label><p>Tick the card when you’re ready to record this payment.</p><div class="dialog-actions"><button type="submit" class="button primary">Use this date</button></div></form>`)
+    if (card) showPaymentDate(card)
   },
   'move-card'({ id }) {
     const card = findCard(id)
@@ -494,6 +509,12 @@ document.addEventListener('submit', async (event) => {
     closeModal()
     render()
     notify(`Payment date set to ${displayDate(values.date)}.`)
+    return
+  }
+  if (type === 'record-payment') {
+    const card = findCard(id)
+    if (!card) { fieldError(form, 'This planned expense is no longer available.'); return }
+    await mutate(() => ledger.pay(card, values.date), 'Expense recorded.', { form, close: true })
     return
   }
   if (type === 'move') {
