@@ -257,10 +257,13 @@ function planCard(card, paid, pendingDate) {
   const status = paid ? 'unpaid' : 'paid'
   const mark = `<label class="paid-check" title="Mark as ${status}"><input type="checkbox" data-control="pay" data-id="${card.id}" aria-label="Mark ${esc(card.title)} as ${status}" ${paid ? 'checked' : ''}><span aria-hidden="true">${icon('Check', 14)}</span></label>`
   const date = paid ? `Paid ${displayDate(paid.occurred_on)}` : pendingDate ? `Payment ${displayDate(pendingDate)}` : card.expected_on ? `Expected ${displayDate(card.expected_on)}` : 'No expected date'
-  return `<li class="plan-card ${paid ? 'paid-card' : ''}" data-card="${card.id}" ${paid ? '' : `data-before="${card.id}"`}>
+  return `<li class="plan-card ${paid ? 'paid-card' : ''}" data-card="${card.id}" data-before="${card.id}" data-paid="${Boolean(paid)}">
     ${mark}<div class="planned-name"><strong>${esc(card.title)}</strong><small>${date}</small></div><strong class="plan-amount">${money(card.amount_minor)}</strong>
-    ${paid ? `<button class="icon-button" type="button" data-action="edit-transaction" data-id="${paid.id}" aria-label="View recorded payment">${icon('Pencil', 16)}</button>` :
-    `<div class="card-actions"><button class="icon-button" type="button" data-action="card-menu" data-id="${card.id}" aria-label="Options for ${esc(card.title)}">${icon('Ellipsis', 18)}</button><span class="drag-handle" data-drag="${card.id}" aria-hidden="true">${icon('GripVertical', 19)}</span></div>`}
+    <div class="card-actions">
+      <button class="icon-button" type="button" data-action="card-menu" data-id="${card.id}" aria-label="Options for ${esc(card.title)}">${icon('Ellipsis', 18)}</button>
+      <button class="icon-button card-delete" type="button" data-action="confirm-delete" data-table="planned_expenses" data-id="${card.id}" aria-label="Delete ${esc(card.title)} card" title="Delete card">${icon('Trash2', 17)}</button>
+      <span class="drag-handle" data-drag="${card.id}" aria-hidden="true">${icon('GripVertical', 19)}</span>
+    </div>
   </li>`
 }
 

@@ -159,6 +159,10 @@ export function demoLedger(month) {
     async remove(table, id) {
       const key = table === 'transactions' ? 'transactions' : 'planned'
       data[key] = data[key].filter((row) => row.id !== id)
+      if (table === 'planned_expenses') {
+        const payment = data.transactions.find((row) => row.planned_expense_id === id)
+        if (payment) payment.planned_expense_id = null
+      }
       persist()
     },
     async deleteCategory(id, replacement) {
@@ -182,9 +186,15 @@ export function demoLedger(month) {
     async move(card, category, before) {
       const target = data.planned.find((item) => item.id === card.id)
       const paidIds = new Set(data.transactions.map((row) => row.planned_expense_id))
-      const folder = data.planned.filter((item) => item.id !== card.id && item.plan_month === card.plan_month && item.category_id === category && !paidIds.has(item.id))
+      const isPaid = paidIds.has(card.id)
+      const folder = data.planned.filter((item) => item.id !== card.id && item.plan_month === card.plan_month && item.category_id === category && paidIds.has(item.id) === isPaid)
         .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
-      folder.splice(before ? folder.findIndex((item) => item.id === before) : folder.length, 0, target)
+      if (!target) throw new Error('Planned expense not found')
+      if (before === card.id) return
+      const position = before ? folder.findIndex((item) => item.id === before) : folder.length
+      if (position < 0) throw new Error('That position is no longer available')
+      folder.splice(position, 0, target)
+      if (isPaid && target.category_id !== category) data.transactions.find((row) => row.planned_expense_id === card.id).category_id = category
       target.category_id = category
       folder.forEach((item, position) => { item.position = position })
       persist()

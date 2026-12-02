@@ -1,10 +1,10 @@
-import { createIcons, ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, TrendingUp, Utensils, Wallet, X, Zap } from 'lucide'
+import { createIcons, ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, Trash2, TrendingUp, Utensils, Wallet, X, Zap } from 'lucide'
 import { checked, cloudLedger, demoMode, supabase } from './backend.js'
 import { categoryOf, csvFor, dayShift, demoLedger, displayDate, localDate, monthEnd, monthShift, parseAmount, presentCategories } from './ledger.js'
 import { action, authScreen, categoryEditor, categoryOptions, choices, editor, editorCategories, esc, filterTransactions, history, icon, manageCategories, orderedCards, overview, paidMap, planner, shell, transactionCalendar, transactionDateLabel, transactionExportForm } from './views.js'
 import './style.css'
 
-const icons = { ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, TrendingUp, Utensils, Wallet, X, Zap }
+const icons = { ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, Trash2, TrendingUp, Utensils, Wallet, X, Zap }
 const app = document.querySelector('#app')
 const today = localDate()
 const defaultMonth = demoMode ? monthShift(today.slice(0, 7), -1) : today.slice(0, 7)
@@ -242,10 +242,11 @@ function confirmDelete(id, table, {
   </form>`)
 }
 
-const formOptions = (category, before) => {
+const formOptions = (category, cardId) => {
   const paid = paidMap(state)
-  const items = orderedCards(state, category).filter((item) => item.id !== before && !paid.has(item.id))
-  return [['', 'End of folder'], ...items.map((item) => [item.id, `Before ${item.title}`])]
+  const isPaid = paid.has(cardId)
+  const items = orderedCards(state, category).filter((item) => item.id !== cardId && paid.has(item.id) === isPaid)
+  return [['', isPaid ? 'End of paid cards' : 'End of pending cards'], ...items.map((item) => [item.id, `Before ${item.title}`])]
 }
 
 function saveCsv(rows, filtered) {
@@ -337,7 +338,12 @@ const handlers = {
     const card = findCard(id)
     if (!card) return
     const attrs = `data-id="${id}"`
-    showModal(card.title, `<div class="menu-stack">${action('Change payment date', 'payment-date', { symbol: 'CalendarDays', attrs })}${action('Move card', 'move-card', { symbol: 'GripVertical', attrs })}${action('Edit planned expense', 'edit-plan', { symbol: 'Pencil', attrs })}</div>`)
+    const payment = paidMap(state).get(id)
+    showModal(card.title, `<div class="menu-stack">
+      ${action('Move card', 'move-card', { symbol: 'GripVertical', attrs })}
+      ${payment ? action('View recorded payment', 'edit-transaction', { symbol: 'Pencil', attrs: `data-id="${payment.id}"` })
+        : `${action('Change payment date', 'payment-date', { symbol: 'CalendarDays', attrs })}${action('Edit planned expense', 'edit-plan', { symbol: 'Pencil', attrs })}`}
+    </div>`)
   },
   'payment-date'({ id }) {
     const card = findCard(id)
@@ -347,12 +353,15 @@ const handlers = {
     const card = findCard(id)
     if (!card) return
     showModal('Move planned expense', `<form data-form="move" data-id="${id}" class="form-stack">
+      ${paidMap(state).has(id) ? '<p>Moving a paid card to another category also updates the category of its recorded expense.</p>' : ''}
       ${choices('Category', 'category', categoryOptions(state.categories, 'expense'), card.category_id, { attribute: 'data-control="move-category"' })}
       <div data-move-positions>${choices('Position', 'before', formOptions(card.category_id, id), '')}</div>
       <p class="form-error" role="alert" hidden></p><div class="dialog-actions"><button type="submit" class="button primary">Move card</button></div></form>`)
   },
   'confirm-delete'({ id, table }) {
-    confirmDelete(id, table)
+    const paidCard = table === 'planned_expenses' && paidMap(state).has(id)
+    const options = paidCard ? { description: 'This removes the planned card. Its recorded expense will stay in Transactions.' } : undefined
+    confirmDelete(id, table, options)
   },
   'close-modal': closeModal,
   'clear-filters'() { state.filters = emptyFilters(); render() },
@@ -588,16 +597,17 @@ app.addEventListener('touchend', (event) => {
 
 app.addEventListener('touchcancel', () => { touchPayment = null }, { passive: true })
 
-function locateDrop(x, y) {
+function locateDrop(x, y, isPaid) {
   const area = document.elementFromPoint(x, y)
   const folder = area?.closest('[data-folder]')
-  const before = area?.closest('[data-before]')
   if (!folder) return null
+  const row = area.closest('[data-before]')
+  const before = row?.dataset.paid === String(isPaid) ? row : null
   return { target: before ?? folder, category: folder.dataset.folder, before: before?.dataset.before ?? null }
 }
 
 function paintDrop() {
-  const drop = locateDrop(drag.x, drag.y)
+  const drop = locateDrop(drag.x, drag.y, drag.isPaid)
   drag.highlight?.classList.remove('drop-target')
   drag.highlight = drop?.before === drag.card.id ? null : drop?.target
   drag.highlight?.classList.add('drop-target')
@@ -619,7 +629,7 @@ app.addEventListener('pointerdown', (event) => {
   const card = findCard(handle.dataset.drag)
   if (!card) return
   handle.setPointerCapture(event.pointerId)
-  drag = { card, handle, id: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY }
+  drag = { card, handle, isPaid: paidMap(state).has(card.id), id: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY }
 })
 
 app.addEventListener('pointermove', (event) => {
@@ -652,7 +662,7 @@ function finishPointer(event) {
   current.handle.closest('[data-card]')?.classList.remove('dragging')
   current.highlight?.classList.remove('drop-target')
   if (event.type !== 'pointerup' || !current.active) return
-  const drop = locateDrop(event.clientX, event.clientY)
+  const drop = locateDrop(event.clientX, event.clientY, current.isPaid)
   if (drop && drop.before !== current.card.id) {
     // Let the touch gesture finish before a successful move replaces its DOM target.
     setTimeout(() => void mutate(() => ledger.move(current.card, drop.category, drop.before), 'Card moved.'), 0)

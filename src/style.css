@@ -231,6 +231,8 @@ input:not([type="checkbox"],[type="radio"],[type="hidden"]), textarea { display:
 .plan-amount { white-space: nowrap; font-size: .85rem; }
 .card-actions { display: flex; align-items: center; }
 .plan-card .icon-button { min-width: 2.25rem; }
+.plan-card .card-delete { color: #a83d58; }
+.plan-card .card-delete:hover { background: #fcebf0; }
 .drag-handle { display: grid; place-items: center; width: 2.3rem; height: 2.65rem; color: #746691; cursor: grab; touch-action: none; user-select: none; }
 .dragging .drag-handle { cursor: grabbing; }
 
@@ -316,4 +318,6 @@ input:not([type="checkbox"],[type="radio"],[type="hidden"]), textarea { display:
   .month-label svg { display: none; }
   .metric-caption { gap: .33rem; }
   .metric-icon { width: 1.7rem; height: 1.7rem; }
+  .plan-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+  .plan-card .card-actions { grid-column: 2 / -1; justify-self: end; }
 }
