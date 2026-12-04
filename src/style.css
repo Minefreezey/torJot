@@ -190,6 +190,13 @@ input:not([type="checkbox"],[type="radio"],[type="hidden"]), textarea { display:
 .daily-history { display: grid; gap: .9rem; margin: .6rem 0; }
 .transaction-day { border: 1px solid var(--border); border-radius: .65rem; overflow: hidden; }
 .day-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem 1rem; padding: .68rem .78rem; background: #f1effa; }
+.day-heading[data-weekday="monday"] { background: #fff3c4; }
+.day-heading[data-weekday="tuesday"] { background: #fce3f1; }
+.day-heading[data-weekday="wednesday"] { background: #dff3e5; }
+.day-heading[data-weekday="thursday"] { background: #ffe8d2; }
+.day-heading[data-weekday="friday"] { background: #deeffc; }
+.day-heading[data-weekday="saturday"] { background: #ede4fc; }
+.day-heading[data-weekday="sunday"] { background: #fbe0e0; }
 .day-heading h3 { margin: 0; font-size: .94rem; }
 .day-totals { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin: 0; }
 .day-totals dt { color: var(--muted); font-size: .75rem; }

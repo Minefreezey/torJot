@@ -43,6 +43,7 @@ export function dayShift(date, direction) {
   return localDate(day)
 }
 export const displayDate = (date) => asDate(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+export const displayWeekday = (date) => asDate(date).toLocaleDateString('en-GB', { weekday: 'long' })
 export const displayMonth = (month) => asDate(`${month}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 export const monthName = (number) => new Date(2020, number - 1, 1).toLocaleDateString('en-GB', { month: 'short' })
 export const sum = (rows) => rows.reduce((total, row) => total + BigInt(row.amount_minor), 0n)

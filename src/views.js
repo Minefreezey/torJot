@@ -1,4 +1,4 @@
-import { amountText, breakdown, cashFlow, categoryOf, displayDate, displayMonth, localDate, money, monthEnd, monthName, pad, sum } from './ledger.js'
+import { amountText, breakdown, cashFlow, categoryOf, displayDate, displayMonth, displayWeekday, localDate, money, monthEnd, monthName, pad, sum } from './ledger.js'
 
 export const esc = (value = '') => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character])
 export const icon = (name, size = 20) => `<i data-lucide="${name.replace(/[A-Z]/g, (letter, index) => `${index ? '-' : ''}${letter.toLowerCase()}`)}" width="${size}" height="${size}" aria-hidden="true"></i>`
@@ -209,8 +209,9 @@ export function history(state) {
     ${action('Clear filters', 'clear-filters', { style: 'quiet' })}</div>
     <div class="daily-history">${[...days].map(([date, entries]) => {
       const totals = cashFlow(entries)
+      const weekday = displayWeekday(date)
       return `<section class="transaction-day" aria-labelledby="day-${date}">
-        <header class="day-heading"><h3 id="day-${date}"><time datetime="${date}">${displayDate(date)}</time></h3>
+        <header class="day-heading" data-weekday="${weekday.toLowerCase()}"><h3 id="day-${date}"><time datetime="${date}">${weekday}, ${displayDate(date)}</time></h3>
           <dl class="day-totals"><div><dt>Income</dt><dd>${money(totals.income)}</dd></div><div><dt>Expenses</dt><dd>${money(totals.expense)}</dd></div><div><dt>Net</dt><dd>${money(totals.net)}</dd></div></dl>
         </header>${transactionRows(entries, state.categories, true)}</section>`
     }).join('') || empty('No transactions to show.', 'List')}</div></section>`
