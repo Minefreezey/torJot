@@ -54,11 +54,55 @@ Stop Vite with `Ctrl+C` and stop Supabase with `npx supabase stop`. To deliberat
 - Postgres stores dates as calendar dates and amounts as integer satang. The `categories` table provides starters for each account's editable `ledger_categories`. Transactions and planned cards reference categories owned by the same account. The planner month is a field on each card, so an empty month needs no separate database row.
 - The `record_planned_payment` database function creates an expense linked uniquely to its card. The `move_planned_expense` function updates a card's category and ordering together. The browser accesses these functions using the signed-in user's session.
 
-## Configure Supabase and Netlify
+## Deploy to Supabase and Netlify
 
-1. Apply any pending [database migrations](supabase/migrations/) in order. The editable categories migration preserves existing transaction and planner assignments. In Supabase Auth, enable email/password, disable public registration and anonymous sign-ins, and set the minimum password length to 12. The project owner sends invitations from Supabase Auth.
-2. Connect the repository to Netlify. The checked-in [netlify.toml](netlify.toml) sets the build command, output directory, and callback route. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Netlify's build environment. For local development against the same services, copy [.env.example](.env.example) to `.env.local` and fill in those two public client values. Privileged database and service credentials belong in Supabase administration. [Netlify Vite deployment](https://docs.netlify.com/build/frameworks/framework-setup-guides/vite/) · [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys)
-3. Set the Supabase Auth Site URL to the deployed Netlify origin. Allow that origin's `/auth/confirm` URL. Add `http://127.0.0.1:5173/auth/confirm` while testing against the project locally. Install the [invitation template](supabase/templates/invite.html) and [recovery template](supabase/templates/recovery.html) in Supabase Auth. An explicit button in TorJot consumes the one-time token, so opening the page alone leaves it available for the recipient. [Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-templates)
-4. Configure custom SMTP for invite and recovery emails to users outside the Supabase project team. Then verify invitation acceptance, sign-in, password reset, cross-account isolation, card payment, and CSV download against the deployed site. [Supabase SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp)
+### 1. Link the hosted Supabase project and apply migrations
 
-`npm run build` creates the deployable `dist/` directory.
+In Supabase, create a project or open the existing TorJot project. In the dashboard URL `https://supabase.com/dashboard/project/YOUR_PROJECT_REF`, copy the 20 lowercase letters immediately after `/project/`. Confirm that the **Data API** is enabled and that `public` appears under **Exposed schemas**. The migrations grant access to the ledger tables and functions for signed-in users. [Find your project reference](https://supabase.com/docs/guides/local-development/database-migrations) · [Supabase API settings](https://supabase.com/docs/guides/api/securing-your-api)
+
+Run these Supabase CLI v3 commands from the repository root. Paste your project's 20-letter reference after `--project-ref` in place of `YOUR_PROJECT_REF`. The commands below work in Windows Command Prompt.
+
+```sh
+npx supabase@3 login
+npx supabase@3 link --project-ref YOUR_PROJECT_REF
+npx supabase@3 migration list --remote
+npx supabase@3 db push --dry-run --remote
+```
+
+If PowerShell blocks `npx`, replace the first word of each command with `npx.cmd`. The link command then starts with `npx.cmd supabase@3 link --project-ref`, followed by the same 20-letter reference.
+
+Check that the target is the intended project and the dry run lists only the expected pending migrations. A fresh project should list `20261202000100`, `20261202000200`, and `20261203000100` in that order. If tables already exist and migration history is missing or differs, reconcile the schema and migration history before applying changes. [Supabase migration workflow](https://supabase.com/docs/guides/local-development/cli-workflows) · [CLI v3 target selection](https://supabase.com/docs/guides/local-development/cli/migrating-to-v3)
+
+```sh
+npx supabase@3 db push --remote
+npx supabase@3 migration list --remote
+```
+
+Confirm the push when prompted. The final list should show every checked-in version in both the local and remote columns.
+
+### 2. Set up the Netlify production build
+
+1. In Supabase, copy the **Project URL** from **Connect** and the **Publishable key** from **Settings → API Keys**. These values go into the browser bundle. Keep the database password, secret key, and service-role key in server-side administration. [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys)
+2. In Netlify, open the existing TorJot project or select **Add new project → Import an existing project → GitHub** and choose `Minefreezey/torJot`. Use `main` for the production branch and the repository root as the base directory. The checked-in [netlify.toml](netlify.toml) sets Node.js 22, `npm run build`, the `dist` publish directory, and the `/auth/*` rewrite. [Import a Netlify project](https://docs.netlify.com/manage/projects/add-new-project/) · [Netlify Vite deployment](https://docs.netlify.com/build/frameworks/framework-setup-guides/vite/)
+3. In **Project configuration → Environment variables**, add both values for the **Production** deploy context. Include the **Builds** scope if scope selection is available. [Netlify environment variables](https://docs.netlify.com/build/environment-variables/get-started/)
+
+   | Variable | Value |
+   | --- | --- |
+   | `VITE_SUPABASE_URL` | The Supabase **Project URL**, such as `https://YOUR_PROJECT_REF.supabase.co` |
+   | `VITE_SUPABASE_PUBLISHABLE_KEY` | The same project's **Publishable key** |
+
+4. From **Deploys**, trigger a production deploy after saving the variables. Verify that it is published from the intended `main` commit and copy the live HTTPS origin. Repeat the build and deploy whenever these variables change. If TorJot shows its setup screen, check both variables in the production build context and redeploy. [Manage Netlify deploys](https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/) · [Vite build-time variables](https://vite.dev/guide/env-and-mode)
+
+### 3. Configure invite-only Auth and email in hosted Supabase
+
+1. Under **Authentication → Sign In / Providers**, keep email/password enabled and **Confirm Email** on. Disable **Allow new users to sign up** and **Allow anonymous sign-ins**. Set the minimum password length to **12**. [Supabase Auth settings](https://supabase.com/docs/guides/auth/general-configuration)
+2. Under **Authentication → URL Configuration**, set **Site URL** to the live HTTPS origin without a trailing slash, such as `https://YOUR_SITE.netlify.app`. Add the exact origin plus `/auth/confirm` under **Redirect URLs**. If you test recovery against this hosted project from local Vite, also allow the exact local callback you use, such as `http://127.0.0.1:5173/auth/confirm`. [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls)
+3. Under **Authentication → Emails**, paste the full HTML from `invite.html` into **Invite user** and from `recovery.html` into **Reset password**. Use the subjects `You're invited to TorJot` and `Reset your TorJot password`. The invite opens the configured Site URL. Recovery opens the origin where the user requested it. Keep the templates' URL fragments so TorJot can consume the token when the user selects the confirmation button. [Invitation HTML](supabase/templates/invite.html) · [Recovery HTML](supabase/templates/recovery.html) · [Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-templates)
+4. Configure custom SMTP in Supabase with the provider's host, port, credentials, and verified sender. Supabase's built-in sender is limited to the project team's addresses. If the provider rewrites authentication links through click tracking, disable it for these emails. [Supabase SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp)
+
+### 4. Verify the published deployment
+
+- Open the live HTTPS home page in a private window and check that **Sign in** appears. Open `/auth/confirm` directly in a new tab and check that it loads the app. A direct HTTP request to the callback should return `200` with HTML. [Netlify rewrites](https://docs.netlify.com/manage/routing/redirects/rewrites-proxies/)
+- In **Supabase Authentication → Users**, invite a test mailbox you control. Open the delivered link, select **Accept invitation**, set a password, then sign out and sign in again. Request a reset from the published site and complete the full flow with the recovery email. If ordinary users are outside the project team, use a test mailbox outside the team to verify SMTP delivery.
+- Check that the sign-in screen offers no public registration. On the same Auth project, call `signUp` with a fresh test address you control. Supabase should reject it and the address should stay absent from **Authentication → Users**. [Supabase `signUp` reference](https://supabase.com/docs/reference/javascript/auth-signup)
+- With the first test account, create and reload a planner card, mark it paid, and verify that exactly one matching expense appears in **Transactions** and in the date-filtered CSV. Move the paid card and check that the expense category follows it. Delete the card and check that the transaction remains. Sign in as a second invited account and verify its ledger has none of the first account's transactions, cards, or custom categories.
