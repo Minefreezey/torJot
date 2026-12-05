@@ -313,14 +313,14 @@ export function transactionDateLabel(date, today) {
 
 export function transactionCalendar(month, selected, today, focused) {
   const days = Number(monthEnd(month).slice(-2))
-  const offset = (new Date(`${month}-01T12:00:00`).getDay() + 6) % 7
+  const offset = new Date(`${month}-01T12:00:00`).getDay()
   const currentMonth = today.slice(0, 7)
   return `<div class="calendar-heading">
     <button type="button" class="icon-button" data-action="calendar-month" data-step="-1" aria-label="Previous month" ${month === '0001-01' ? 'disabled' : ''}>${icon('ChevronLeft', 18)}</button>
     <strong aria-live="polite">${displayMonth(month)}</strong>
     <button type="button" class="icon-button" data-action="calendar-month" data-step="1" aria-label="Next month" ${month >= currentMonth ? 'disabled' : ''}>${icon('ChevronRight', 18)}</button>
   </div><div class="calendar-grid">
-    ${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((day) => `<span aria-hidden="true">${day}</span>`).join('')}
+    ${['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day) => `<span aria-hidden="true">${day}</span>`).join('')}
     ${'<span aria-hidden="true"></span>'.repeat(offset)}
     ${Array.from({ length: days }, (_, index) => {
       const day = index + 1
