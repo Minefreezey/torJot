@@ -57,13 +57,52 @@ export function amountText(amount, grouping = true) {
 
 export const money = (amount) => `${BigInt(amount) < 0n ? '−' : ''}฿${amountText(BigInt(amount) < 0n ? -BigInt(amount) : amount)}`
 
+export const amountOperator = /([+−×÷*\/-])/
+export const amountInputLimit = 120
+
+function minorUnits(value) {
+  if (!/^\d{1,9}(?:[.,]\d{1,2})?$/.test(value)) throw new Error('Enter a THB amount with up to two decimal places.')
+  const [whole, fraction = ''] = value.split(/[.,]/)
+  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'))
+}
+
+function addFractions([left, leftScale], [right, rightScale]) {
+  return [left * rightScale + right * leftScale, leftScale * rightScale]
+}
+
+function calculateAmount(expression) {
+  const parts = expression.split(amountOperator).map((part) => part.trim())
+  if (parts.some((part) => !part)) throw new Error('Put a number on both sides of each operator.')
+
+  // Keep terms as exact fractions of a satang and round only the final result.
+  let sum = [0n, 1n]
+  let term = [minorUnits(parts[0]), 1n]
+  for (let index = 1; index < parts.length; index += 2) {
+    const operator = parts[index]
+    const next = minorUnits(parts[index + 1])
+    const [numerator, denominator] = term
+    if (operator === '×' || operator === '*') {
+      term = [numerator * next, denominator * 100n]
+    } else if (operator === '÷' || operator === '/') {
+      if (next === 0n) throw new Error('Cannot divide by zero.')
+      term = [numerator * 100n, denominator * next]
+    } else {
+      sum = addFractions(sum, term)
+      term = [operator === '+' ? next : -next, 1n]
+    }
+  }
+  const [numerator, denominator] = addFractions(sum, term)
+  if (numerator <= 0n) return 0n
+  return (numerator * 2n + denominator) / (denominator * 2n)
+}
+
 export function parseAmount(value) {
-  const text = value.trim()
-  if (!/^\d{1,9}(?:[.,]\d{1,2})?$/.test(text)) throw new Error('Enter a THB amount with up to two decimal places.')
-  const [whole, fraction = ''] = text.split(/[.,]/)
-  const amount = Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
-  if (amount <= 0) throw new Error('Enter an amount greater than zero.')
-  return amount
+  const expression = value.trim()
+  if (expression.length > amountInputLimit) throw new Error('Enter a shorter calculation.')
+  const amount = amountOperator.test(expression) ? calculateAmount(expression) : minorUnits(expression)
+  if (amount <= 0n) throw new Error('Enter an amount greater than zero.')
+  if (amount > 99_999_999_999n) throw new Error('Enter an amount below 1 billion THB.')
+  return Number(amount)
 }
 
 export function cashFlow(rows) {

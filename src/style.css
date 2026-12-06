@@ -254,6 +254,18 @@ input:not([type="checkbox"],[type="radio"],[type="hidden"]), textarea { display:
 .form-stack p { color: var(--muted); line-height: 1.42; }
 .form-stack :is(input,textarea) { font-size: 1rem; font-weight: 400; }
 .form-stack textarea { resize: vertical; }
+.amount-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+.form-stack .amount-controls input { margin-top: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.amount-controls .icon-button { min-width: 2.75rem; min-height: 2.75rem; color: var(--accent); border: 1px solid #deddea; }
+.amount-controls .icon-button[aria-expanded="true"] { background: #eeebfc; border-color: #b9acec; }
+.amount-keypad { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; padding: .42rem; border: 1px solid var(--border); border-radius: .65rem; background: #f6f5fc; }
+.amount-keypad button { min-height: 2.75rem; min-width: 0; padding: .2rem; border: 1px solid #deddea; border-radius: .45rem; color: var(--ink); background: #fff; font-size: 1.05rem; font-weight: 650; }
+.amount-keypad button.wide { grid-column: span 2; }
+.amount-keypad button.utility { font-size: .9rem; }
+.amount-keypad button.operator { color: var(--accent-dark); background: #eeebfc; }
+.amount-keypad button:hover, .amount-keypad button:active { background: #e4defa; }
+.amount-keypad button.equals { color: #fff; background: var(--accent); border-color: var(--accent); }
+.amount-keypad button.equals:hover, .amount-keypad button.equals:active { background: var(--accent-dark); }
 .optional { color: var(--muted); font-weight: 400; font-size: .77rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; }
 .form-stack .form-error { color: #a9223d; font-size: .85rem; }

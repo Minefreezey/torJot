@@ -1,4 +1,4 @@
-import { amountText, breakdown, cashFlow, categoryOf, displayDate, displayMonth, displayWeekday, localDate, money, monthEnd, monthName, pad, sum } from './ledger.js'
+import { amountInputLimit, amountText, breakdown, cashFlow, categoryOf, displayDate, displayMonth, displayWeekday, localDate, money, monthEnd, monthName, pad, sum } from './ledger.js'
 
 export const esc = (value = '') => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character])
 export const icon = (name, size = 20) => `<i data-lucide="${name.replace(/[A-Z]/g, (letter, index) => `${index ? '-' : ''}${letter.toLowerCase()}`)}" width="${size}" height="${size}" aria-hidden="true"></i>`
@@ -350,13 +350,36 @@ function transactionDateField(date, today) {
   </div>`
 }
 
+const amountKeys = [
+  ['C', 'Clear amount', 'wide utility'], ['⌫', 'Backspace', 'utility'], ['÷', 'Divide', 'operator'],
+  ['7'], ['8'], ['9'], ['×', 'Multiply', 'operator'],
+  ['4'], ['5'], ['6'], ['−', 'Subtract', 'operator'],
+  ['1'], ['2'], ['3'], ['+', 'Add', 'operator'],
+  ['0', '', 'wide'], ['.', 'Decimal point'], ['=', 'Calculate', 'equals'],
+]
+
+function amountField(label, row) {
+  return `<div class="entry-field" data-amount-field>
+    <label for="entry-amount">${label} (THB)</label>
+    <div class="amount-controls">
+      <input id="entry-amount" name="amount" inputmode="none" maxlength="${amountInputLimit}" value="${row ? amountText(row.amount_minor, false) : ''}" placeholder="0.00" autocomplete="off" required>
+      <button type="button" class="icon-button" data-action="toggle-amount-keypad" aria-label="Amount calculator" aria-expanded="false" aria-controls="amount-keypad">${icon('Calculator', 19)}</button>
+    </div>
+    <p id="amount-error" class="form-error" role="alert" hidden></p>
+    <div id="amount-keypad" class="amount-keypad" role="group" aria-label="Amount calculator keypad" hidden>
+      ${amountKeys.map(([key, label, style = '']) => `<button type="button" class="${style}" data-action="amount-key" data-key="${key}" ${label ? `aria-label="${label}"` : ''}>${key}</button>`).join('')}
+    </div>
+    <span class="sr-only" role="status" data-amount-result></span>
+  </div>`
+}
+
 export function editor(type, row, state, category) {
   const plan = type === 'plan'
   const kind = plan ? 'expense' : row?.kind ?? 'expense'
   const id = row?.id ?? crypto.randomUUID()
   const categoryId = row?.category_id ?? category ?? ''
   const today = localDate()
-  const amount = `<label>${plan ? 'Estimated amount (THB)' : 'Amount (THB)'}<input name="amount" inputmode="decimal" value="${row ? amountText(row.amount_minor, false) : ''}" placeholder="0.00" required></label>`
+  const amount = amountField(plan ? 'Estimated amount' : 'Amount', row)
   const categories = editorCategories(state.categories, kind, categoryId, !plan)
   const note = `<label>Note <span class="optional">optional</span><textarea name="note" maxlength="${plan ? 1000 : 1101}" rows="3">${esc(row?.note)}</textarea></label>`
   return `<form data-form="${type}" data-id="${id}" data-editing="${Boolean(row)}" class="form-stack">

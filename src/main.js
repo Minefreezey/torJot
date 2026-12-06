@@ -1,10 +1,10 @@
-import { createIcons, ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, Trash2, TrendingUp, Utensils, Wallet, X, Zap } from 'lucide'
+import { createIcons, ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, Calculator, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, Trash2, TrendingUp, Utensils, Wallet, X, Zap } from 'lucide'
 import { checked, cloudLedger, demoMode, supabase } from './backend.js'
-import { categoryOf, csvFor, dayShift, demoLedger, displayDate, localDate, monthEnd, monthShift, parseAmount, presentCategories } from './ledger.js'
+import { amountOperator, amountText, categoryOf, csvFor, dayShift, demoLedger, displayDate, localDate, monthEnd, monthShift, parseAmount, presentCategories } from './ledger.js'
 import { action, authScreen, categoryEditor, categoryOptions, choices, editor, editorCategories, esc, filterTransactions, history, icon, manageCategories, orderedCards, overview, paidMap, planner, shell, transactionCalendar, transactionDateLabel, transactionExportForm } from './views.js'
 import './style.css'
 
-const icons = { ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, Trash2, TrendingUp, Utensils, Wallet, X, Zap }
+const icons = { ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, BusFront, Calculator, CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Download, Ellipsis, GripVertical, HeartPulse, House, Inbox, Laptop, LayoutDashboard, List, LogOut, Pencil, Plus, ShoppingBag, Tags, Ticket, Trash2, TrendingUp, Utensils, Wallet, X, Zap }
 const app = document.querySelector('#app')
 const today = localDate()
 const defaultMonth = demoMode ? monthShift(today.slice(0, 7), -1) : today.slice(0, 7)
@@ -106,15 +106,17 @@ function closeModal() {
 }
 
 function fieldError(form, message, field) {
-  const notice = form.querySelector('.form-error')
-  notice.hidden = !message
-  notice.textContent = message
-  notice.id = 'form-error'
+  const notice = form.querySelector(field?.name === 'amount' ? '#amount-error' : '.form-error:not(#amount-error)')
+  for (const error of form.querySelectorAll('.form-error')) {
+    error.hidden = error !== notice || !message
+    error.textContent = error === notice ? message : ''
+  }
   for (const control of form.querySelectorAll('[aria-invalid]')) {
     control.removeAttribute('aria-invalid')
     control.removeAttribute('aria-describedby')
   }
   if (message && field) {
+    notice.id ||= 'form-error'
     field.setAttribute('aria-invalid', 'true')
     field.setAttribute('aria-describedby', notice.id)
     field.focus()
@@ -189,10 +191,60 @@ function collapseTransactionCategories(radio) {
   summary.querySelector('[data-selected-category]').textContent = category.label
   radio.closest('[data-editor-categories]').hidden = true
   summary.hidden = false
-  // Focus during the user's tap so mobile browsers can open the on-screen keyboard.
   const amount = form.elements.amount
   amount.focus()
   amount.select()
+}
+
+function showAmountKeypad(field, show) {
+  const keypad = field.querySelector('.amount-keypad')
+  const opening = show && keypad.hidden
+  keypad.hidden = !show
+  field.querySelector('[data-action="toggle-amount-keypad"]').setAttribute('aria-expanded', String(show))
+  if (opening) field.scrollIntoView({ block: 'nearest' })
+}
+
+function clearAmountFeedback(input) {
+  if (input.getAttribute('aria-describedby') === 'amount-error') fieldError(input.form, '')
+  input.form.querySelector('[data-amount-result]').textContent = ''
+}
+
+function readAmount(form, applyResult = false) {
+  const input = form.elements.amount
+  try {
+    const amount = parseAmount(input.value)
+    if (applyResult) {
+      input.value = amountText(amount, false)
+      input.setSelectionRange(input.value.length, input.value.length)
+      clearAmountFeedback(input)
+      form.querySelector('[data-amount-result]').textContent = `${input.value} THB`
+    }
+    return amount
+  } catch (error) {
+    clearAmountFeedback(input)
+    fieldError(form, error.message, input)
+    return null
+  }
+}
+
+function enterAmountKey(input, key) {
+  let { selectionStart: start, selectionEnd: end, value } = input
+  if (key === 'C') {
+    input.value = ''
+  } else if (key === '⌫') {
+    input.setRangeText('', start === end ? Math.max(0, start - 1) : start, end, 'end')
+  } else {
+    if (amountOperator.test(key)) {
+      if (start === 0 && end === value.length) start = end
+      if (start === 0) return
+      if (amountOperator.test(value[start - 1])) start -= 1
+    } else if (key === '.' && (start === 0 || amountOperator.test(value[start - 1]))) {
+      key = '0.'
+    }
+    if (value.length - (end - start) + key.length > input.maxLength) return
+    input.setRangeText(key, start, end, 'end')
+  }
+  clearAmountFeedback(input)
 }
 
 function togglePayment(checkbox) {
@@ -309,6 +361,15 @@ const handlers = {
     options.hidden = false
     options.querySelector(':checked')?.focus()
   },
+  'toggle-amount-keypad'(_, button) {
+    showAmountKeypad(button.closest('[data-amount-field]'), button.getAttribute('aria-expanded') === 'false')
+  },
+  'amount-key'({ key }, button, event) {
+    const input = button.form.elements.amount
+    if (key === '=') readAmount(button.form, true)
+    else enterAmountKey(input, key)
+    if (event.detail) input.focus({ preventScroll: true })
+  },
   'new-category'() { showModal('Add category', categoryEditor()) },
   'edit-category'({ id }) {
     const category = findCategory(id)
@@ -400,8 +461,20 @@ document.addEventListener('click', (event) => {
     collapseTransactionCategories(event.target)
     return
   }
+  if (event.target.matches('#entry-amount')) showAmountKeypad(event.target.closest('[data-amount-field]'), true)
   const button = event.target.closest('[data-action]')
-  if (button) handlers[button.dataset.action]?.(button.dataset, button)
+  if (button) handlers[button.dataset.action]?.(button.dataset, button, event)
+})
+
+document.addEventListener('focusin', (event) => {
+  const field = event.target.closest('[data-amount-field]')
+  const keypad = openDialog?.querySelector('.amount-keypad:not([hidden])')
+  if (keypad && !field) showAmountKeypad(keypad.closest('[data-amount-field]'), false)
+  if (event.target.matches('#entry-amount')) showAmountKeypad(field, true)
+})
+
+document.addEventListener('input', (event) => {
+  if (event.target.matches('#entry-amount')) clearAmountFeedback(event.target)
 })
 
 document.addEventListener('keydown', (event) => {
@@ -410,7 +483,20 @@ document.addEventListener('keydown', (event) => {
     if (calendar) {
       event.preventDefault()
       closeTransactionCalendar(calendar.closest('[data-transaction-date]'))
+    } else {
+      const keypad = openDialog?.querySelector('.amount-keypad:not([hidden])')
+      if (keypad) {
+        event.preventDefault()
+        const field = keypad.closest('[data-amount-field]')
+        showAmountKeypad(field, false)
+        field.querySelector('[data-action="toggle-amount-keypad"]').focus()
+      }
     }
+    return
+  }
+  if (event.key === '=' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && event.target.matches('#entry-amount')) {
+    event.preventDefault()
+    readAmount(event.target.form, true)
     return
   }
   if (event.target.matches('[data-transaction-category]')) {
@@ -547,9 +633,8 @@ document.addEventListener('submit', async (event) => {
     await mutate(() => ledger.save('ledger_categories', row, editing === 'true'), 'Category saved.', { form, close: true })
     return
   }
-  let amount
-  try { amount = parseAmount(values.amount) }
-  catch (error) { fieldError(form, error.message, form.elements.amount); return }
+  const amount = readAmount(form)
+  if (amount === null) return
   if (type === 'plan' && !values.title.trim()) { fieldError(form, 'Enter a title.', form.elements.title); return }
   if (!values.category) { fieldError(form, 'Add a category of this type in Categories before saving.'); return }
   if (type === 'transaction' && (!values.date || values.date > localDate())) {
