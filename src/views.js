@@ -46,6 +46,7 @@ export function shell(state, content) {
     history: ['Transactions', 'Review your recorded income and expenses.'],
     categories: ['Categories', 'Manage the categories used in your ledger and monthly plan.'],
   }[state.page]
+  const canAddTransaction = state.page === 'overview' || state.page === 'history'
   return `<div class="shell">
     <aside class="sidebar" aria-label="Sidebar">
       ${brand()}
@@ -54,11 +55,11 @@ export function shell(state, content) {
     </aside>
     <div class="main-area">
       <header class="mobile-header">${brand()}${state.demo ? '<span class="demo-label">Demo data</span>' : `<button class="icon-button" data-action="sign-out" aria-label="Sign out" title="Sign out">${icon('LogOut', 20)}</button>`}</header>
-      <main class="workspace" id="workspace">
+      <main class="workspace${canAddTransaction ? ' with-add-transaction' : ''}" id="workspace">
         <header class="page-heading"><div><h1 tabindex="-1">${heading[0]}</h1><p>${heading[1]}</p></div>
         ${state.page === 'planner' ? action('Add planned expense', 'new-plan', { symbol: 'Plus', style: 'primary' })
-          : state.page === 'categories' ? action('Add category', 'new-category', { symbol: 'Plus', style: 'primary' })
-            : action('Add transaction', 'new-transaction', { symbol: 'Plus', style: 'primary' })}</header>
+          : state.page === 'categories' ? action('Add category', 'new-category', { symbol: 'Plus', style: 'primary' }) : ''}</header>
+        ${canAddTransaction ? action('Add transaction', 'new-transaction', { symbol: 'Plus', style: 'primary add-transaction' }) : ''}
         ${state.loadError ? `<div class="inline-alert" role="alert"><span>${esc(state.loadError)}</span>${action('Retry', 'reload')}</div>` : ''}
         ${content}
       </main>
