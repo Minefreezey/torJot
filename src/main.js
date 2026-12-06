@@ -119,7 +119,13 @@ function fieldError(form, message, field) {
     notice.id ||= 'form-error'
     field.setAttribute('aria-invalid', 'true')
     field.setAttribute('aria-describedby', notice.id)
-    field.focus()
+    if (field.name === 'amount') {
+      const amountField = field.closest('[data-amount-field]')
+      if (amountField.contains(document.activeElement)) showAmountKeypad(amountField, true)
+      else focusAmount(field)
+    } else {
+      field.focus()
+    }
   }
 }
 
@@ -183,7 +189,7 @@ function closeTransactionCalendar(field) {
   trigger.focus()
 }
 
-function collapseTransactionCategories(radio) {
+function collapseTransactionCategories(radio, touch) {
   const category = findCategory(radio.value)
   if (!category || !radio.checked) return
   const form = radio.form
@@ -191,9 +197,18 @@ function collapseTransactionCategories(radio) {
   summary.querySelector('[data-selected-category]').textContent = category.label
   radio.closest('[data-editor-categories]').hidden = true
   summary.hidden = false
-  const amount = form.elements.amount
-  amount.focus()
-  amount.select()
+  focusAmount(form.elements.amount, { touch, select: true })
+}
+
+const coarsePointer = matchMedia('(pointer: coarse)')
+const touchPointer = (event) => event.pointerType === 'touch' || coarsePointer.matches
+
+function focusAmount(input, { touch = coarsePointer.matches, select = false } = {}) {
+  const field = input.closest('[data-amount-field]')
+  const target = touch ? field.querySelector('[data-action="toggle-amount-keypad"]') : input
+  target.focus({ preventScroll: true })
+  if (select) input.setSelectionRange(0, input.value.length)
+  showAmountKeypad(field, true)
 }
 
 function showAmountKeypad(field, show) {
@@ -362,13 +377,12 @@ const handlers = {
     options.querySelector(':checked')?.focus()
   },
   'toggle-amount-keypad'(_, button) {
+    button.focus({ preventScroll: true })
     showAmountKeypad(button.closest('[data-amount-field]'), button.getAttribute('aria-expanded') === 'false')
   },
-  'amount-key'({ key }, button, event) {
-    const input = button.form.elements.amount
+  'amount-key'({ key }, button) {
     if (key === '=') readAmount(button.form, true)
-    else enterAmountKey(input, key)
-    if (event.detail) input.focus({ preventScroll: true })
+    else enterAmountKey(button.form.elements.amount, key)
   },
   'new-category'() { showModal('Add category', categoryEditor()) },
   'edit-category'({ id }) {
@@ -456,20 +470,32 @@ const handlers = {
   },
 }
 
+document.addEventListener('pointerdown', (event) => {
+  if (event.target.closest('.amount-keypad button') || (event.target.matches('#entry-amount') && touchPointer(event))) {
+    // Keep button taps from moving focus or opening the phone keyboard before the click.
+    event.preventDefault()
+  }
+})
+
 document.addEventListener('click', (event) => {
   if (event.target.matches('[data-transaction-category]')) {
-    collapseTransactionCategories(event.target)
+    collapseTransactionCategories(event.target, touchPointer(event))
     return
   }
-  if (event.target.matches('#entry-amount')) showAmountKeypad(event.target.closest('[data-amount-field]'), true)
+  if (event.target.matches('#entry-amount')) {
+    focusAmount(event.target, { touch: touchPointer(event) })
+    return
+  }
   const button = event.target.closest('[data-action]')
-  if (button) handlers[button.dataset.action]?.(button.dataset, button, event)
+  if (button) handlers[button.dataset.action]?.(button.dataset, button)
 })
 
 document.addEventListener('focusin', (event) => {
   const field = event.target.closest('[data-amount-field]')
   const keypad = openDialog?.querySelector('.amount-keypad:not([hidden])')
-  if (keypad && !field) showAmountKeypad(keypad.closest('[data-amount-field]'), false)
+  if (keypad && !field && event.target.matches('input, select, textarea') && event.target.form === keypad.closest('form')) {
+    showAmountKeypad(keypad.closest('[data-amount-field]'), false)
+  }
   if (event.target.matches('#entry-amount')) showAmountKeypad(field, true)
 })
 
@@ -503,7 +529,7 @@ document.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault()
       event.target.checked = true
-      collapseTransactionCategories(event.target)
+      collapseTransactionCategories(event.target, false)
     }
     const move = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key]
     if (move) {
