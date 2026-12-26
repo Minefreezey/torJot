@@ -355,7 +355,7 @@ const amountKeys = [
   ['7'], ['8'], ['9'], ['×', 'Multiply', 'operator'],
   ['4'], ['5'], ['6'], ['−', 'Subtract', 'operator'],
   ['1'], ['2'], ['3'], ['+', 'Add', 'operator'],
-  ['0', '', 'wide'], ['.', 'Decimal point'], ['=', 'Calculate', 'equals'],
+  ['0'], ['.', 'Decimal point'], ['=', 'Calculate', 'operator'], ['Enter', 'Enter and move to Note', 'enter'],
 ]
 
 function amountField(label, row) {

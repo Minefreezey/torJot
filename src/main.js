@@ -381,7 +381,8 @@ const handlers = {
     showAmountKeypad(button.closest('[data-amount-field]'), button.getAttribute('aria-expanded') === 'false')
   },
   'amount-key'({ key }, button) {
-    if (key === '=') readAmount(button.form, true)
+    if (key === 'Enter') button.form.elements.note.focus()
+    else if (key === '=') readAmount(button.form, true)
     else enterAmountKey(button.form.elements.amount, key)
   },
   'new-category'() { showModal('Add category', categoryEditor()) },

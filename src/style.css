@@ -264,8 +264,8 @@ input:not([type="checkbox"],[type="radio"],[type="hidden"]), textarea { display:
 .amount-keypad button.utility { font-size: .9rem; }
 .amount-keypad button.operator { color: var(--accent-dark); background: #eeebfc; }
 .amount-keypad button:hover, .amount-keypad button:active { background: #e4defa; }
-.amount-keypad button.equals { color: #fff; background: var(--accent); border-color: var(--accent); }
-.amount-keypad button.equals:hover, .amount-keypad button.equals:active { background: var(--accent-dark); }
+.amount-keypad button.enter { color: #fff; background: var(--accent); border-color: var(--accent); font-size: .9rem; }
+.amount-keypad button.enter:hover, .amount-keypad button.enter:active { background: var(--accent-dark); }
 .optional { color: var(--muted); font-weight: 400; font-size: .77rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; }
 .form-stack .form-error { color: #a9223d; font-size: .85rem; }
